@@ -208,3 +208,33 @@
 ✅ 显式 target=26 已配置并验证；API 26 新引入的兼容告警全部处理。
 剩余工作为**阶段 3 真机回归**（API 26 真机验证出画/出声/WebRTC/hmp4）与阶段 4 收尾（deprecated 清理 + .d.ts）。
 本次仍**未做 API 26 真机验证**（当前真机系统版本需确认是否 ≥ API 26，否则只能覆盖到编译层）。
+
+---
+
+## 8. 阶段 3 真机回归记录（2026-11-26 完成）
+
+### 8.1 真机版本（重大利好：无需云调试）
+- `param get const.ohos.apiversion` = **26**，`const.ohos.fullname` = `OpenHarmony-7.0.0.111`，
+  机型 `HBN-AL00 7.0.0.111(SP10C00E111R5P2)` —— **真机本身就是 API 26 / HarmonyOS 7**。
+- 注：该机无 `getprop`/`dumpsys`（Android 命令），鸿蒙用 `param get` 查系统属性。
+- 因此阶段 3 可直接真机验证，无需 AGC 云调试。
+
+### 8.2 编译产物装机与核心回归
+- 将 target=26 的 signed HAP 装机（`install -r` + `aa start`）成功。
+- 界面正常（模式选择页可见，圆点 Row 替换未破坏视觉）；进服务端模式自动推流：
+  截图显示「推流中 / 1280×720 / 录音中 / H.264」，相机/音频/编码在 API 26 上全部正常启动。
+- 端点回归（设备 192.168.43.94:8080，密码 801985）：
+  | 项 | 结果 | 证据 |
+  |---|---|---|
+  | `/api/state` | PASS | running=true resolution=1280x720 fps=30 frameSeq 增长 audioRunning=true |
+  | T2 force-idr | PASS | `{"ok":true}` |
+  | T7 snapshot.jpg | PASS | 7771B SOI/EOI 完整 |
+  | T5 fMP4 | PASS | moof353/mdat353、双轨 avc1+mp4a、problems=[]、mdat 字节精确匹配 |
+  | T8.1 裸 H.264 | PASS | SPS/PPS 带 AnnexB 起始码、无 camstreamframe 污染 |
+- 备注：首次 `force-idr` 后立即抓 fMP4 只得到头部（关键帧队列重建窗口），等 2s 重抓即正常——非缺陷。
+
+### 8.3 阶段 3 结论
+✅ API 26 真机上编译产物可安装、可推流、核心端点全通过。**升级在真实 API 26 设备上验证成立**。
+- 未覆盖：WebRTC 隧道（需观看端配合）、native AVCodec/OHAudio 长时间稳定性（需持续运行）、
+  API 12 老设备兼容（fill/stroke 已改全版本写法，但无老设备实测）。
+- 剩余：阶段 4 收尾（deprecated 清理 + native .d.ts 声明），非阻塞。
