@@ -1,0 +1,21 @@
+# hvigor / DevEco 构建产物
+/build
+/.hvigor
+/.idea
+/oh_modules
+/entry/build
+/entry/oh_modules
+/local.properties
+/.clangd
+/.clang-format
+/.cxx
+**/build/
+*.har
+*.hap
+*.hsp
+
+# 签名材料（绝不入库）
+*.p12
+*.cer
+*.p7b
+signingConfigs/

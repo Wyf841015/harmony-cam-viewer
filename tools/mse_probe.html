@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>mse-probe</title></head>
+<body>
+<video id="v" muted autoplay playsinline width="640"></video>
+<pre id="out">running</pre>
+<script>
+const v = document.getElementById('v');
+const out = document.getElementById('out');
+const log = (m) => { out.textContent += '\n' + m; };
+const qs = new URLSearchParams(location.search);
+const mode = qs.get('mode') || 'single';
+const src = qs.get('src') || '/s.mp4';
+
+function u32(d, o) { return (d[o] << 24 | d[o + 1] << 16 | d[o + 2] << 8 | d[o + 3]) >>> 0; }
+
+function splitBoxes(buf) {
+  const d = new Uint8Array(buf);
+  const out = [];
+  let i = 0;
+  while (i + 8 <= d.length) {
+    const size = u32(d, i);
+    if (size < 8 || i + size > d.length) break;
+    const type = String.fromCharCode(d[i + 4], d[i + 5], d[i + 6], d[i + 7]);
+    out.push({ type, bytes: d.subarray(i, i + size) });
+    i += size;
+  }
+  return out;
+}
+
+function children(d, start, end) {
+  const out = [];
+  let i = start;
+  while (i + 8 <= end) {
+    const size = u32(d, i);
+    if (size < 8 || i + size > end) break;
+    out.push({ type: String.fromCharCode(d[i + 4], d[i + 5], d[i + 6], d[i + 7]),
+               ps: i + 8, pe: i + size });
+    i += size;
+  }
+  return out;
+}
+
+function find(d, start, end, name) {
+  for (const b of children(d, start, end)) if (b.type === name) return b;
+  return null;
+}
+
+function trackInfo(moov) {
+  const d = moov;
+  const tracks = [];
+  for (const b of children(d, 8, d.length)) {
+    if (b.type !== 'trak') continue;
+    const mdia = find(d, b.ps, b.pe, 'mdia');
+    const hdlr = mdia ? find(d, mdia.ps, mdia.pe, 'hdlr') : null;
+    const handler = hdlr ? String.fromCharCode(d[hdlr.ps + 8], d[hdlr.ps + 9],
+      d[hdlr.ps + 10], d[hdlr.ps + 11]) : '?';
+    tracks.push(handler);
+  }
+  // avcC profile/level
+  let vcodec = 'avc1.64001f';
+  const idx = d.indexOf(0x61); // noop
+  for (let i = 0; i + 8 < d.length; i++) {
+    if (d[i] === 0x61 && d[i + 1] === 0x76 && d[i + 2] === 0x63 && d[i + 3] === 0x43) {
+      const o = i + 4;
+      vcodec = 'avc1.' + [d[o + 1], d[o + 2], d[o + 3]]
+        .map(x => x.toString(16).padStart(2, '0')).join('');
+      break;
+    }
+  }
+  return { tracks, vcodec };
+}
+
+function trackOf(moof) {
+  const d = moof;
+  for (let i = 0; i + 8 < d.length; i++) {
+    if (d[i] === 0x74 && d[i + 1] === 0x66 && d[i + 2] === 0x68 && d[i + 3] === 0x64) {
+      return (d[i + 8] << 24 | d[i + 9] << 16 | d[i + 10] << 8 | d[i + 11]) >>> 0;
+    }
+  }
+  return 1;
+}
+
+async function run() {
+  const resp = await fetch(src);
+  const buf = await resp.arrayBuffer();
+  const boxes = splitBoxes(buf);
+  const init = boxes.filter(b => b.type === 'ftyp' || b.type === 'moov');
+  const initLen = init.reduce((a, b) => a + b.bytes.length, 0);
+  const initBuf = new Uint8Array(initLen);
+  let off = 0;
+  for (const b of init) { initBuf.set(b.bytes, off); off += b.bytes.length; }
+
+  const moov = boxes.find(b => b.type === 'moov').bytes;
+  const info = trackInfo(moov);
+  log('tracks=' + info.tracks.join(',') + ' vcodec=' + info.vcodec);
+  const hasVideo = info.tracks.indexOf('vide') >= 0;
+  const hasAudio = info.tracks.indexOf('soun') >= 0;
+  const acodec = 'mp4a.40.2';
+
+  const ms = new MediaSource();
+  v.src = URL.createObjectURL(ms);
+  await new Promise(r => ms.addEventListener('sourceopen', r, { once: true }));
+
+  const append = (sb, data) => new Promise((res, rej) => {
+    sb.addEventListener('updateend', res, { once: true });
+    sb.addEventListener('error', () => rej(new Error('sb error')), { once: true });
+    try { sb.appendBuffer(data); } catch (e) { rej(e); }
+  });
+
+  let sbv = null, sba = null;
+  if (mode === 'single') {
+    let mime = 'video/mp4; codecs="' + info.vcodec;
+    if (hasAudio) { mime += ',' + acodec; }
+    mime += '"';
+    sbv = ms.addSourceBuffer(mime);
+  } else {
+    sbv = ms.addSourceBuffer('video/mp4; codecs="' + info.vcodec + '"');
+    if (hasAudio) { sba = ms.addSourceBuffer('audio/mp4; codecs="' + acodec + '"'); }
+  }
+  log('sb v=' + (sbv !== null) + ' a=' + (sba !== null));
+
+  try {
+    await append(sbv, initBuf);
+    log('INIT OK');
+  } catch (e) {
+    log('INIT FAIL ' + e.message);
+  }
+
+  const segs = [];
+  for (let i = 0; i < boxes.length; i++) {
+    if (boxes[i].type !== 'moof') continue;
+    if (i + 1 >= boxes.length || boxes[i + 1].type !== 'mdat') continue;
+    const a = boxes[i].bytes, b2 = boxes[i + 1].bytes;
+    const seg = new Uint8Array(a.length + b2.length);
+    seg.set(a, 0); seg.set(b2, a.length);
+    segs.push({ seg, track: trackOf(a) });
+  }
+  log('segments=' + segs.length);
+
+  let appended = 0, vid = 0, aud = 0;
+  for (const s of segs) {
+    try {
+      if (mode === 'single') { await append(sbv, s.seg); }
+      else if (s.track === 2 && sba !== null) { await append(sba, s.seg); }
+      else { await append(sbv, s.seg); }
+      appended++;
+      if (s.track === 1) vid++; else aud++;
+    } catch (e) {
+      log('APPEND FAIL #' + appended + ' track=' + s.track + ': ' + e.message);
+      break;
+    }
+  }
+  log('appended=' + appended + ' v=' + vid + ' a=' + aud);
+  await v.play().catch(() => {});
+  await new Promise(r => setTimeout(r, 4000));
+  const b = sbv && sbv.buffered.length ? (sbv.buffered.end(0) - sbv.buffered.start(0)).toFixed(2) : 0;
+  log('RESULT t=' + v.currentTime.toFixed(2) + ' w=' + v.videoWidth + ' h=' + v.videoHeight +
+      ' err=' + (v.error ? v.error.code : 0) + ' videoBuffered=' + b);
+  log('DONE');
+}
+
+v.addEventListener('error', () => log('VIDEO ERROR ' + (v.error && v.error.message)));
+run().catch(e => { log('FATAL ' + e.message); log('DONE'); });
+</script>
+</body></html>

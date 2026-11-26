@@ -1,0 +1,4 @@
+<!DOCTYPE html><html><body><pre id="o">x</pre><script>
+const t = ['video/mp4; codecs="avc1.64001f"','video/mp4; codecs="avc1.42E01E"','video/mp4; codecs="avc3.64001f"','audio/mp4; codecs="mp4a.40.2"','video/mp4; codecs="avc1.64001f,mp4a.40.2"'];
+document.getElementById('o').textContent = t.map(x => x + ' => ' + MediaSource.isTypeSupported(x)).join('\n');
+</script></body></html>

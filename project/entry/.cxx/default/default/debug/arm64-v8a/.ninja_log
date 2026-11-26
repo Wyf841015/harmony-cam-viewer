@@ -1,0 +1,16 @@
+# ninja log v6
+327	6180	8172909337407329	CMakeFiles/camstream_player.dir/sps_parser.cpp.o	a6ec6468a66e78f8
+234	7340	8172909336476308	CMakeFiles/camstream_player.dir/rtp_depacketizer.cpp.o	b25341181b790932
+281	7618	8172909336943953	CMakeFiles/camstream_player.dir/mp4_demuxer.cpp.o	f1fd86c9aec119eb
+6	8241	8172909334192625	CMakeFiles/camstream_player.dir/napi_bridge.cpp.o	ca618cd56eb00d92
+373	8383	8172909337873159	CMakeFiles/camstream_player.dir/base64.cpp.o	d183c11f4c0a7967
+422	8746	8172909338358725	CMakeFiles/camstream_player.dir/tls_support.cpp.o	cf37159cca3f3ec8
+148	9068	8172909335616061	CMakeFiles/camstream_player.dir/audio_player.cpp.o	d386a9e476cdeaeb
+99	9304	8172909335133195	CMakeFiles/camstream_player.dir/video_decoder.cpp.o	3e95cff75eb9f452
+7341	11374	8172909407574589	CMakeFiles/camstream_encoder.dir/h264_encoder.cpp.o	5cd7e672ec061484
+6254	12162	8172909396772566	CMakeFiles/camstream_encoder.dir/encoder_bridge.cpp.o	e9d19548b4ef8d25
+7619	12774	8172909410325371	CMakeFiles/camstream_encoder.dir/audio_encoder.cpp.o	d6499e04bf9baf1d
+12775	13322	8172909461912032	D:/HarmonyOS/Workspace/harmony-cam-server-handoff-20261125/project/entry/build/default/intermediates/cmake/default/obj/arm64-v8a/libcamstream_encoder.so	e5efeeb39488f9d9
+191	13453	8172909336054820	CMakeFiles/camstream_player.dir/rtsp_client.cpp.o	84ff3565c528d839
+50	13827	8172909334646057	CMakeFiles/camstream_player.dir/native_player.cpp.o	e3e4b6a3c6282881
+13828	14370	8172909472427211	D:/HarmonyOS/Workspace/harmony-cam-server-handoff-20261125/project/entry/build/default/intermediates/cmake/default/obj/arm64-v8a/libcamstream_player.so	3cefa4a82e357b74

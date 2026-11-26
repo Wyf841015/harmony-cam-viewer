@@ -1,0 +1,16 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "harmony-cam-viewer",
+  "version": "1.0.0",
+  "description": "CamStream 观看端（HarmonyOS NEXT）",
+  "main": "",
+  "author": "Wyf841015",
+  "license": "MIT",
+  "dependencies": {
+    "@ohos/webrtc": "1.0.2"
+  },
+  "devDependencies": {
+    "@ohos/hypium": "1.0.19"
+  },
+  "dynamicDependencies": {}
+}

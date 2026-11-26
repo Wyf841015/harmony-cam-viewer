@@ -1,0 +1,26 @@
+# 构建产物（可由 hvigor 重新生成）
+project/**/build/
+project/**/oh_modules/
+project/.cxx/
+project/node_modules/
+project/**/.preview/
+project/**/.codelinter/
+
+# 交接工具链自带的 node_modules
+.compiler/node_modules/
+
+# 编译与诊断日志
+*.log
+
+# 根目录临时抓包 / 验证产物
+/live.mp4
+/h264cap.bin
+/video_cap.bin
+/s.jpg
+/s2.jpg
+/ck.txt
+/tk.txt
+
+# 系统文件
+.DS_Store
+Thumbs.db

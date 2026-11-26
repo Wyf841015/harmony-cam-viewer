@@ -1,0 +1,69 @@
+{
+	"configurations" : 
+	[
+		{
+			"directories" : 
+			[
+				{
+					"build" : ".",
+					"jsonFile" : "directory-.-Debug-d0094a50bb2071803777.json",
+					"minimumCMakeVersion" : 
+					{
+						"string" : "3.6.0"
+					},
+					"projectIndex" : 0,
+					"source" : ".",
+					"targetIndexes" : 
+					[
+						0,
+						1
+					]
+				}
+			],
+			"name" : "Debug",
+			"projects" : 
+			[
+				{
+					"directoryIndexes" : 
+					[
+						0
+					],
+					"name" : "camstream_player",
+					"targetIndexes" : 
+					[
+						0,
+						1
+					]
+				}
+			],
+			"targets" : 
+			[
+				{
+					"directoryIndex" : 0,
+					"id" : "camstream_encoder::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-camstream_encoder-Debug-8d31d4c2821ad137520f.json",
+					"name" : "camstream_encoder",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "camstream_player::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-camstream_player-Debug-f4e637f519ae8a488f26.json",
+					"name" : "camstream_player",
+					"projectIndex" : 0
+				}
+			]
+		}
+	],
+	"kind" : "codemodel",
+	"paths" : 
+	{
+		"build" : "D:/HarmonyOS/Workspace/harmony-cam-server-handoff-20261125/project/entry/.cxx/default/default/debug/arm64-v8a",
+		"source" : "D:/HarmonyOS/Workspace/harmony-cam-server-handoff-20261125/project/entry/src/main/cpp"
+	},
+	"version" : 
+	{
+		"major" : 2,
+		"minor" : 6
+	}
+}

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>probe</title></head>
+<body>
+<video id="v" muted autoplay playsinline width="640"></video>
+<pre id="out">running</pre>
+<script>
+const v = document.getElementById('v');
+const out = document.getElementById('out');
+const log = (m) => { out.textContent += '\n' + m; };
+v.addEventListener('error', () => {
+  log('ERROR code=' + (v.error && v.error.code) + ' msg=' + (v.error && v.error.message));
+});
+v.addEventListener('loadedmetadata', () => {
+  log('METADATA w=' + v.videoWidth + ' h=' + v.videoHeight + ' dur=' + v.duration);
+});
+v.addEventListener('playing', () => { log('PLAYING'); });
+const src = new URLSearchParams(location.search).get('src');
+v.src = src || 'fix2.mp4';
+setTimeout(() => {
+  log('RESULT t=' + v.currentTime.toFixed(2) + ' w=' + v.videoWidth +
+      ' h=' + v.videoHeight + ' ready=' + v.readyState + ' paused=' + v.paused +
+      ' err=' + (v.error ? v.error.code : 0));
+  log('DONE');
+}, 6000);
+</script>
+</body></html>
