@@ -125,3 +125,48 @@
 - 三方库兼容排查：https://harmonyosdev.csdn.net/6afb28a7e5f4ca4eff91d559.html
 
 > 说明：本评估中标注为"需实测/预计"的判断，均基于代码静态盘点与官方文档核对，未在本机做 API 26 实际编译（本机当前只有 API 22 工具链）。真实工作量以阶段 1 编译结果为准。
+
+---
+
+## 6. 阶段 0 执行记录（2026-11-26 完成）
+
+> 用户决策：**WebRTC 保留**、先做 git 基线、从阶段 0 开始。WebRTC 最高风险项暂不消除，留待阶段 3 真机验证。
+
+### 6.1 git 基线（可回退）
+- 交接包原本不是 git 仓库 → 新建 `git init`，加 `.gitignore` 排除构建产物/oh_modules/node_modules/临时抓包。
+- 基线提交：`ca00a4c baseline(api22): 固化升级前基线（WebRTC 保留，准备升级 API 26）`，689 文件，工作区干净。
+- 注：原工程 `harmony-cam-viewer` 有 177 个未跟踪文件（多为历史构建日志）且非本次升级对象，**未改动**。
+
+### 6.2 工具链核查（结论：已就绪，无需下载）
+| 组件 | 位置 | 版本 |
+|---|---|---|
+| DevEco Studio | `D:/HarmonyOS/DevEcoStudio` | **26.0.0.865**（product-info.json 确认） |
+| HarmonyOS SDK | `DevEcoStudio\sdk` | **26.0.0.105 / API 26 Release** |
+| ohpm | `DevEcoStudio\tools\ohpm` | 26.0.0.630 |
+| hvigor | `DevEcoStudio\tools\hvigor` | 6.26.9 |
+| node | `DevEcoStudio\tools\node` | v24.14.1 |
+| hdc | `DevEcoStudio\sdk\...\toolchains\hdc.exe` | 随 SDK 26 |
+
+- 镜像仓库 `@ohos` command-line-tools 最高仅 `6.0.2.650`（API 22），无 26 版本可下；
+  但 Studio 26 内置的 hvigor/ohpm/node 与 SDK 26 就是 GUI 编译所用同一套工具链，直接用它即可，
+  **命令行工具 26 不是必需**。CI 场景才需同版本命令行工具（可后续单独处理）。
+
+### 6.3 编译探测（关键结果）
+- 用 Studio 26 工具链跑 `assembleHap --no-daemon`：`BUILD SUCCESSFUL`（30s），日志 `build_api26_probe.log`。
+- **未改任何配置**，产出 HAP 内部 `module.json` 显示：
+  - `compileSdkVersion: "26.0.0.105"`
+  - `targetAPIVersion: 260000026`（即 **target=26 自动生效**）
+  - `minAPIVersion: 50000012`（即 compatible=12 保持）
+  - → 印证评估结论：compile/target 未显式配置时自动跟随工具链，**配置层零改动即完成升级**。
+- hvigor 提示：建议显式配置 `targetSdkVersion`（非错误）；阶段 1 可按需补写 `"26.0.0"` 消除警告。
+
+### 6.4 探测新发现的兼容隐患（留待阶段 2 处理）
+- 编译出现多条 ArkTS WARN：`The 'fill'/'stroke' API is supported since SDK version 26.0.0. However, the current compatible SDK version is 5.0.0(12)`，
+  涉及 `Ui.ets:459/463/464`、`Server.ets:898/914/1120`、`Connect.ets:420`、`Watch.ets:1026`、`Insets.ets:23` 等处的 `Circle().fill()/stroke()`。
+- 含义：这些组件属性在 API 12 老设备上可能不渲染（不崩溃）。因 compatible 仍为 12，需在阶段 2 用 `apiAvailable` 做兼容保护，
+  或评估后把 compatible 提升（会放弃部分老设备）。
+- 另有 `registerFont`/`replaceUrl`/`back` 等 deprecated 警告，属阶段 4 清理项。
+
+### 6.5 阶段 0 结论
+✅ 环境就绪、基线可回退、API 26 工具链编译验证通过。**可进入阶段 2（扫描 + 行为变更适配）**；
+阶段 1（最小改动编译）事实上已在探测中达成，仅剩"是否显式写 targetSdkVersion"的决策。
