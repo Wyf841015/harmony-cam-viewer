@@ -50,9 +50,13 @@ export struct SectionLabel {
 
   build() {
     Row({ space: SP.S }) {
+      /* 品牌色细竖条：给每个设置分组一个视觉锚点，避免整页都是同权重小标题 */
+      Row()
+        .width(3).height(14).borderRadius(2)
+        .backgroundColor(themeOf(this.dark).brand)
       Text(this.text)
-        .fontSize(FS.CAP).fontWeight(FontWeight.Medium)
-        .fontColor(themeOf(this.dark).text2)
+        .fontSize(FS.CAP).fontWeight(FontWeight.Bold)
+        .fontColor(themeOf(this.dark).text1).letterSpacing(0.4)
       Blank()
       if (this.note.length > 0) {
         Text(this.note).fontSize(FS.MICRO).fontColor(themeOf(this.dark).text3)
@@ -60,7 +64,7 @@ export struct SectionLabel {
       }
     }
     .width('100%')
-    .padding({ left: 2, right: 2, bottom: SP.S })
+    .padding({ left: 2, right: 2, bottom: SP.M })
   }
 }
 
@@ -68,7 +72,7 @@ export struct SectionLabel {
 @Component
 export struct SurfaceCard {
   @Prop pad: number = SP.L;
-  @Prop radius: number = RD.CARD;
+  @Prop radius: number = 20;
   @BuilderParam content: () => void = this.empty;
   @StorageProp('dark') dark: boolean = false;
 
@@ -78,32 +82,19 @@ export struct SurfaceCard {
 
   build() {
     /* 液态玻璃卡：半透明填充让页面底色的环境光透上来，薄模糊做折射，
-       顶边 0.5vp 高光线负责「玻璃厚度」，柔和投影负责离层感。 */
-    Stack({ alignContent: Alignment.Top }) {
-      Column() {
-        this.content()
-      }
-      .width('100%')
-      .padding(this.pad)
-
-      Row()
-        .width('100%').height(0.5)
-        .linearGradient({
-          angle: 0,
-          colors: [
-            [themeOf(this.dark).hairline, 0],
-            [themeOf(this.dark).rimLight, 0.5],
-            [themeOf(this.dark).hairline, 1]
-          ]
-        })
-        .hitTestBehavior(HitTestMode.None)
+       0.5vp 描边 + 柔和投影表达玻璃厚度。不再叠「顶部 0.5vp 高光线」——
+       真机上那条渐变会被渲染成一条明显横线，而身份卡是手写的没有这条线，
+       同一页两种卡视觉不一致（用户反馈的「记住我的选择」卡上那条横线）。 */
+    Column() {
+      this.content()
     }
     .width('100%')
+    .padding(this.pad)
     .borderRadius(this.radius)
     .backgroundColor(themeOf(this.dark).glassFill)
     .backgroundBlurStyle(blurStyle(GlassLevel.THIN))
     .border({ width: 0.5, color: themeOf(this.dark).hairline })
-    .shadow({ radius: 18, color: themeOf(this.dark).glassShadow, offsetX: 0, offsetY: 6 })
+    .shadow({ radius: 24, color: themeOf(this.dark).glassShadow, offsetX: 0, offsetY: 8 })
   }
 }
 
@@ -227,12 +218,23 @@ export struct PrimaryButton {
     }
     .width('100%').height(this.bh)
     .justifyContent(FlexAlign.Center)
-    .backgroundColor(this.tone === 'danger' ? themeOf(this.dark).dangerSoft : themeOf(this.dark).brand)
+    /* 主操作用带方向感的品牌渐变，按钮不再是一块死实色；
+       危险态保留淡底 + 语义描边，避免误触又不显得像一张色块贴纸。 */
+    .linearGradient({
+      angle: 120,
+      colors: this.tone === 'danger'
+        ? [[themeOf(this.dark).dangerSoft, 0], [themeOf(this.dark).dangerSoft, 1]]
+        : [[themeOf(this.dark).brandGradientEnd, 0], [themeOf(this.dark).brand, 1]]
+    })
+    .border({
+      width: this.tone === 'danger' ? 1 : 0,
+      color: themeOf(this.dark).dangerText
+    })
     .borderRadius(RD.FULL)
     .shadow({
-      radius: 12,
+      radius: 16,
       color: this.tone === 'danger' ? 'rgba(0,0,0,0)' : themeOf(this.dark).brandLine,
-      offsetX: 0, offsetY: 4
+      offsetX: 0, offsetY: 5
     })
     .opacity(this.active ? 1 : 0.40)
     .enabled(this.active && !this.busy)
@@ -346,10 +348,13 @@ export struct ToggleRow {
       Row({ space: SP.M }) {
         if (this.icon.length > 0) {
           Stack() {
-            AppIcon({ name: this.icon, px: 20, color: themeOf(this.dark).text2 })
+            AppIcon({
+              name: this.icon, px: 20,
+              color: this.on ? themeOf(this.dark).brand : themeOf(this.dark).text2
+            })
           }
           .width(40).height(40).borderRadius(RD.CTRL)
-          .backgroundColor(themeOf(this.dark).glassFill)
+          .backgroundColor(this.on ? themeOf(this.dark).brandSoft : themeOf(this.dark).glassFill)
           .border({ width: 0.5, color: themeOf(this.dark).hairline })
         }
         Column({ space: 2 }) {
@@ -428,8 +433,11 @@ export struct SliderRow {
         Text(this.label).fontSize(FS.BODY).fontColor(themeOf(this.dark).text1)
         Blank()
         Text(this.valueText.length > 0 ? this.valueText : this.local.toFixed(0))
-          .fontSize(FS.CAP).fontWeight(FontWeight.Medium)
+          .fontSize(FS.CAP).fontWeight(FontWeight.Bold)
           .fontColor(themeOf(this.dark).brand)
+          .padding({ left: 10, right: 10, top: 3, bottom: 3 })
+          .backgroundColor(themeOf(this.dark).brandSoft)
+          .borderRadius(RD.FULL)
       }
       .width('100%')
 
@@ -441,7 +449,7 @@ export struct SliderRow {
         style: SliderStyle.OutSet
       })
         .width('100%')
-        .trackThickness(4)
+        .trackThickness(6)
         .selectedColor(themeOf(this.dark).brand)
         /* 轨道必须用比卡片更深的颜色，否则白卡上看不见整条轨道 */
         .trackColor(themeOf(this.dark).track)
@@ -518,6 +526,10 @@ export struct ChoiceRow {
       }
     }
     .width('100%')
+    .padding({ left: 8, right: 8 })
+    .borderRadius(RD.CTRL)
+    /* 选中行整行着色，列表不再只有一个小圆点能区分 */
+    .backgroundColor(this.selected ? toneBg(themeOf(this.dark), this.tone) : Color.Transparent)
     .onClick(() => { this.onPick(); })
   }
 }

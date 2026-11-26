@@ -429,8 +429,13 @@ struct Watch {
    *   fitMode=false → 填充（铺满裁切）
    */
   private viewBox(): ViewBox {
-    const cw: number = this.stageW > 0 ? this.stageW : 360;
-    const ch: number = this.stageH > 0 ? this.stageH : 640;
+    /* 尺寸来源用根 Stack 的实际布局 pageW/pageH：旋转后它一定跟窗口方向一致。
+       以前用 stageW/stageH，但它会被 refreshStage() 拿 windowRect 覆盖——
+       旋转瞬间 windowRect 会滞后一个方向（已经横屏了还返回竖屏宽高），
+       于是按竖屏宽度算出「中间一个小窗口」，且因时序不定表现为偶发。
+       pageW/pageH 只由根布局 onAreaChange 写，最贴近真实可见区。 */
+    const cw: number = this.pageW > 0 ? this.pageW : (this.stageW > 0 ? this.stageW : 360);
+    const ch: number = this.pageH > 0 ? this.pageH : (this.stageH > 0 ? this.stageH : 640);
     const ar: number = this.videoAspect > 0 ? this.videoAspect : (16 / 9);
     let w: number = cw;
     let h: number = cw / ar;
@@ -445,29 +450,27 @@ struct Watch {
   /**
    * 同步 surface 尺寸。
    *
-   * 一旦调用过 setXComponentSurfaceSize，surface 缓冲尺寸就被钉住了，
-   * 组件尺寸变化只会做拉伸 —— 所以横竖屏切换后必须按新比例再设一次，
-   * 否则从竖屏转横屏画面会被拉宽。
-   * 已知视频原始分辨率时直接用原始分辨率，这样旋转/缩放都不用重设。
+   * XComponent(SURFACE) 的缓冲一旦被 setXComponentSurfaceRect 钉住，
+   * 组件尺寸再变也只按缓冲的物理像素显示 —— 所以横竖屏切换后必须
+   * 按新的显示区尺寸重设一次，否则画面会卡在旧尺寸、只占组件中间一小块。
+   *
+   * 【重要】surface 缓冲必须始终等于「当前显示区的物理尺寸」，不能按视频
+   * 原始分辨率去缩小。旧逻辑 k=min(1, disp/videoW, disp/videoH) 在低分辨率
+   * 流（如 1280×720）下把 surface 钉成 1280×720；竖屏显示区恰好也是这个
+   * 尺寸所以没事，一转横屏显示区变成 2230×1257，画面就只剩中间一小窗。
+   * 视频分辨率只用于定宽高比（viewBox 里的 videoAspect），帧→缓冲的缩放
+   * 交给解码器/GPU 完成。
    */
   private syncSurfaceSize(): void {
     /* WebRTC 的 VideoRenderController 自己按渲染缓冲区调整 surface 尺寸，
-       这里再调 xcController.setXComponentSurfaceSize 会作用到没挂载的控制器，
+       这里再调 xcController.setXComponentSurfaceRect 会作用到没挂载的控制器，
        反而让 WebRTC 画面卡在旧尺寸。 */
     if (this.protocol === 'webrtc') { return; }
     const box: ViewBox = this.viewBox();
-    /* 统一用 px（surface 尺寸是 px）：显示区 vp × 密度，再留 20% 余量。
-       已知视频原始分辨率时按同比例缩到不超过显示尺寸 —— 4K 流在竖屏
-       全屏时不必占 3840×2160 的图形内存，等比缩小后由 GPU 拉伸即可。 */
-    const dispW: number = this.getUIContext().vp2px(box.w) * 1.2;
-    const dispH: number = this.getUIContext().vp2px(box.h) * 1.2;
-    let w: number = dispW;
-    let h: number = dispH;
-    if (this.videoW > 0 && this.videoH > 0) {
-      const k: number = Math.min(1, Math.min(dispW / this.videoW, dispH / this.videoH));
-      w = this.videoW * k;
-      h = this.videoH * k;
-    }
+    /* surface 尺寸单位 px：显示区 vp × 密度，再留 20% 余量防止边缘欠采样。
+       不再用 videoW/videoH 缩小 —— 那是「横屏小窗」的根因。 */
+    const w: number = this.getUIContext().vp2px(box.w) * 1.2;
+    const h: number = this.getUIContext().vp2px(box.h) * 1.2;
     try {
       // setXComponentSurfaceSize 自 API 12 起废弃，替代 setXComponentSurfaceRect（API 12+）
       this.xcController.setXComponentSurfaceRect({
@@ -1462,9 +1465,13 @@ struct Watch {
        不用等菜单打开后才量。 */
     .onAreaChange((_old: Area, now: Area) => {
       const h: number = Number(now.height);
-      if (h > 0 && Math.abs(h - this.pageH) > 0.5) { this.pageH = h; }
       const w: number = Number(now.width);
-      if (w > 0 && Math.abs(w - this.pageW) > 0.5) { this.pageW = w; }
+      let changed: boolean = false;
+      if (h > 0 && Math.abs(h - this.pageH) > 0.5) { this.pageH = h; changed = true; }
+      if (w > 0 && Math.abs(w - this.pageW) > 0.5) { this.pageW = w; changed = true; }
+      /* 画面尺寸变了就同步一次 surface 缓冲：旋转后若缓冲还被钉在旧方向，
+         native 播放器会按旧缓冲区拉伸/缩小成中间小窗。WebRTC 不受影响。 */
+      if (changed && this.surfaceReady) { this.syncSurfaceSize(); }
     })
     .backgroundColor('#000000')
   }

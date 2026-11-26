@@ -65,7 +65,7 @@ export async function saveToGallery(ctx: common.Context, srcPath: string,
   const ext: string = isVideo ? 'mp4' : 'jpg';
   const type: photoAccessHelper.PhotoType = isVideo
     ? photoAccessHelper.PhotoType.VIDEO : photoAccessHelper.PhotoType.IMAGE;
-  const title: string = 'CamStream_' + Date.now();
+  const title: string = '镜流_' + Date.now();
 
   let helper: photoAccessHelper.PhotoAccessHelper | null = null;
   try {

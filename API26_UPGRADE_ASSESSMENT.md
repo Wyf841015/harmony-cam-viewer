@@ -1,4 +1,4 @@
-# CamStream 从 API 12 升级到 API 26 可行性评估
+# 镜流（原 CamStream）从 API 12 升级到 API 26 可行性评估
 
 > 评估日期：2026-11-26　｜　评估对象：`harmony-cam-server-handoff-20261125/project`（bundleName `com.hermes.camviewer`）
 > 结论先行：**技术可行，中等风险**。真正的工作量不在业务代码，而在「工具链升级 + 两个 native 预编译产物/三方库的兼容性 + API 26 真机验证条件」。

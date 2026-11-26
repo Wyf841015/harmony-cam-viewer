@@ -41,7 +41,7 @@ export interface StreamStats {
 /** 登录页面 HTML（内嵌，零外部资源） */
 const LOGIN_HTML: string = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>CamStream 登录</title><style>
+<title>镜流 登录</title><style>
 *{box-sizing:border-box;margin:0;padding:0}body{font-family:system-ui,-apple-system,sans-serif;
 background:#0a0a0a;color:#e8e8e8;display:flex;align-items:center;justify-content:center;height:100vh;padding:24px}
 .card{width:100%;max-width:360px;background:#141414;border:1px solid #252525;border-radius:6px;padding:28px 24px}
@@ -50,7 +50,7 @@ input{width:100%;height:48px;border-radius:4px;border:1px solid #303030;backgrou
 padding:0 12px;font-size:15px;margin-bottom:14px}button{width:100%;height:48px;border:none;border-radius:4px;
 background:#1668dc;color:#fff;font-size:16px;font-weight:600;cursor:pointer}button:active{background:#0958d9}
 .err{color:#ff7875;font-size:13px;min-height:18px;margin-bottom:8px}
-</style></head><body><div class="card"><h1>CamStream</h1><p>熄屏持续推流 · 局域网摄像头</p>
+</style></head><body><div class="card"><h1>镜流</h1><p>熄屏持续推流 · 手机摄像头</p>
 <div><input type="password" id="pwd" placeholder="访问密码" autofocus>
 <div class="err" id="err"></div><button id="go">登录观看</button></div></div>
 <script>
@@ -71,7 +71,7 @@ var p=new URLSearchParams(location.search);if(p.get('e')==='1'){document.getElem
 /**  MJPEG 观看页（给 Android 浏览器 / 任意客户端用，验证互通） */
 const VIEW_HTML: string = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>CamStream</title><style>
+<title>镜流</title><style>
 *{box-sizing:border-box;margin:0;padding:0}html,body{height:100%;background:#000;overflow:hidden}
 img{width:100%;height:100%;object-fit:contain;display:block}
 .badge{position:fixed;left:10px;top:10px;padding:4px 9px;border-radius:4px;background:rgba(0,0,0,.6);

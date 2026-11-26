@@ -608,3 +608,117 @@ SPS/PPS 带起始码 ✓、无 camstreamframe 污染 ✓、后续 IDR `00 00 00 
   待设备重新上线后需验证：启动页 / 推流端 / 连接页玻璃层次、深浅色切换、
   播放页横竖屏浮层与 Toggle/Slider 按压形变，并抓 hilog 确认无 `Material inactive: out of scope`。
 - WebRTC 与所有流/控制端点未改动。
+
+---
+
+## 14. UI 第二轮精修：现代玻璃感（2026-11-26）
+
+> 触发：用户反馈「UI 不够美观、现代」。本轮只改视觉，**不改任何业务逻辑、接口与数据结构**；
+> `compatibleSdkVersion` 仍为 5.0.0(12)，新增写法均为全版本可用 API。
+
+### 14.1 设计改动
+
+- **配色与底色**（`common/Theme.ets`）：浅/深两套背景渐变拉开明度差（浅色顶 `#DCE9FF` → 底 `#FAFBFF`，
+  深色顶 `#111C33` → 中 `#04060C`）；玻璃填充、环境光、描边高光与阴影整体加强，给材质留出可折射的底色。
+- **环境光**：三个主页面（ModeSelect / Server / Connect）把圆形光斑改为**整屏对角线渐变**，
+  消除了真机上很明显的「硬圆弧光斑」，同时统一三页视觉语言。
+- **共享组件**（`components/Ui.ets`）：
+  - `SectionLabel` 增加品牌色细竖条锚点，标题升到 Bold；
+  - `SurfaceCard` 圆角 16→20、阴影 18→24；
+  - `PrimaryButton` 改为品牌渐变胶囊（危险态保留淡底 + 语义描边）；
+  - `ToggleRow` 开启时图标砖与图标同步转品牌色；`SliderRow` 轨道 4→6vp、数值加胶囊底；
+  - `ChoiceRow` 选中行整行淡底着色，不再只靠一个小圆点区分。
+- **启动页**（`pages/ModeSelect.ets`）：新增 `LOCAL CAMERA · 局域网` 眉标、88vp 渐变品牌徽标、
+  64vp 品牌渐变短线；身份卡加 3vp 语义色竖条、图标砖 56→60vp、标签按 tone 着色；按压回弹 0.985→0.98。
+- **推流页**（`pages/Server.ets`）：头部卡改为「渐变品牌徽标 + 20fp 标题 + LIVE 徽章 + 状态副标」；
+  预览区加渐变罩与 20vp 圆角/细描边/阴影；「停止推流」改为描边幽灵按钮（不再是一整块粉底）；
+  Tab 选中态改为玻璃底 + 品牌色文字 + 18×3 指示条。
+- **连接页**（`pages/Connect.ets`）：接入统一渐变底；沿用共享组件的新选中态与渐变 CTA。
+
+### 14.2 验证
+
+- 编译：`build_ui_refresh.log` / `build_ui_refresh2.log` / `build_ui_refresh3.log` 均
+  **BUILD SUCCESSFUL**（Studio 26 工具链，20~22s，0 error）；告警 107 条与改造前持平，
+  无新增 `supported since SDK version 26` 兼容告警、无 napi 校验告警。
+- 真机（API 26 / 192.168.43.94）装机并逐页截图，深/浅两套主题均通过：
+  - 启动页浅色 `samples/ui4_light.jpeg`、深色 `samples/ui4b.jpeg`；
+  - 推流页浅色 `samples/ui4_server.jpeg`；连接页 `samples/ui4_connect.jpeg`。
+- 功能回归（改样式后）：`/api/login` → `{"ok":true}`；`/api/state` → `running=true`、
+  `frameSeq=305`、`resolution=1280x720`、`audioRunning=true`；`/snapshot.jpg` → 24468B 合法 JPEG；
+  `POST /api/force-idr` → `{"ok":true}`。均正常，UI 改动未碰业务链路。
+
+### 14.3 边界与遗留
+
+- 播放页（`Watch.ets`）与控制面板（`ControlPanel.ets`）本轮未改，沿用上一轮液态玻璃方案。
+- 暂无阻塞遗留；若后续仍觉得某页不够精致，可继续针对播放页浮层做同类精修。
+
+---
+
+## 15. 真机反馈缺陷修复（2026-11-26 下午）
+
+真机（API 26 / 192.168.43.94）验收 UI 第二轮时收到两个缺陷反馈，均已修复并复验。
+
+### 15.1 首页「记住我的选择」卡上有一条横线
+
+- **现象**：首页身份卡是手写的（无描边高光），而「记住我的选择」用的是共享 `SurfaceCard`，
+  后者在卡片顶部叠了一条 0.5vp 渐变「玻璃高光」`Row`，真机上渲染成一条明显横线，两张卡视觉不一致。
+- **修复**（`components/Ui.ets` → `SurfaceCard`）：移除顶部高光 `Row`，`Stack` 改回单层 `Column`，
+  玻璃厚度改由 0.5vp 描边 + 柔和投影表达。所有复用 `SurfaceCard` 的卡片（首页/连接页/推流页）一致受益。
+- **验证**：`samples/fix_mode.jpeg`，横线消失，三张卡视觉统一。
+
+### 15.2 播放页横屏时视频偶尔缩成中间小窗
+
+- **现象**：进入播放页横屏时，视频画面有时只占屏幕中间约 1/4（约 625×350），四周大片黑边；
+  竖屏正常，横竖屏切换后偶发。
+- **定位过程**：加临时 hilog 打点（`syncSurface page/stage/ar/box/surface`）抓真机数据发现：
+  横屏时 XComponent **组件**尺寸正常（约 2234×1260px），但 **surface 缓冲**被钉死在 `1280×720`
+  （视频流原始分辨率）。旧 `syncSurfaceSize()` 里
+  `k = min(1, dispW/videoW, dispH/videoH)` 在低分辨率流下把 surface 缩到视频分辨率——
+  竖屏显示区恰好≈1280×720 所以看不出来，一转横屏显示区变成约 2230×1257，
+  surface 跟不上就只占组件中间一小块。此外 `stageW/stageH` 有两个写入源
+  （`windowRect` 与布局 `onAreaChange`），旋转时会互相错位一个周期。
+- **修复**（`pages/Watch.ets`）：
+  1. `syncSurfaceSize()`：**surface 缓冲始终按当前显示区物理尺寸**（`viewBox()` × 密度 × 1.2 余量）
+     设置，不再用 `videoW/videoH` 缩小；视频分辨率只用于定宽高比，帧→缓冲缩放交给解码器/GPU。
+  2. 根 `Stack` 的 `onAreaChange`：尺寸变化时若 surface 已就绪即调用 `syncSurfaceSize()`，
+     保证旋转后 surface 立即重设（原先只在方向翻转的窗口回调里同步，存在时序空档）。
+  3. `viewBox()`：尺寸来源由易错位的 `stageW/stageH` 改为根布局 `pageW/pageH`（`stage` 作兜底）。
+- **验证**：
+  - 编译 `build_fix3.log` **BUILD SUCCESSFUL**（Studio 26 工具链，0 error）。
+  - 真机横屏 `samples/fw4.jpeg`、`samples/land3.jpeg`：视频铺满横屏可用区，仅左右正常 letterbox 黑边；
+    竖屏 `samples/portrait2.jpeg`：铺满宽度、16:9 居中。横→竖→横来回切换均稳定。
+  - 临时诊断日志已在最终代码移除。
+
+### 15.3 本轮改动文件
+
+- `components/Ui.ets`（SurfaceCard 去高光线）
+- `pages/Watch.ets`（surface 尺寸修复 + 旋转重同步 + viewBox 尺寸源）
+- 文档 `DELIVERY.md` §15；业务逻辑与所有 API 端点未改动。
+
+## 16. 品牌命名：镜流
+
+用户从 6 个两字中文名候选中选定 **镜流**（镜＝镜头，流＝串流），只改用户可见的品牌文案，不改任何协议标识。
+
+- **改动范围**
+  - 资源：`AppScope/resources/base/element/string.json`（`app_name=镜流`、`app_desc=镜流 · 局域网手机摄像头推流与观看`）；`entry` 的 `base` / `zh_CN` / `en_US` 三份 `string.json`（`module_desc`、`EntryAbility_label`，英文为 `Jingliu`）。
+  - ArkTS：`pages/ModeSelect.ets` 品牌大标题、版权行、开源声明；`pages/Server.ets` 顶部品牌；`model/MjpegServer.ets` 内嵌登录页 / 观看页 HTML 标题；`model/GallerySaver.ets` 相册文件名前缀。
+  - 包元数据：根目录与 `entry` 的 `oh-package.json5` description。
+  - 文档标题：`API26_UPGRADE_ASSESSMENT.md`、`docs/PROJECT-README-原始工程说明.md`。
+- **刻意保留 CamStream（保证互通与设置不丢）**：bundleName `com.hermes.camviewer`、全部 `camstream*` 偏好键、mDNS `_camstream._tcp` 及 serviceName、`camstream://` URL scheme、Cookie `camstream_token`、multipart boundary `camstreamframe`、`libcamstream_*.so` NAPI 模块名、RTSP realm/Server/SDP 会话名、日志 tag、技术注释与 `reference-android/` 原始资料。
+- **验证**：`build_rename.log` **BUILD SUCCESSFUL**（0 error）；真机 `samples/brand_mode.jpeg` 首页大标题「镜流」、版权行「镜流 v1.0」，`samples/brand_server.jpeg` 推流页顶部「镜流」；`bm dump` 确认 label 指向新资源值。
+
+## 17. 文案去掉「局域网」限定
+
+用户指出：若设备拿到的是公网 IP，应用同样可以远程连接，因此用户可见文案不应把网络限定为局域网。
+
+- **替换口径**：局域网 → 远程 / 网络 / 手机摄像头；不新增功能，只改文案。
+- **改动位置**
+  - `AppScope/.../string.json`：`app_desc` → 「镜流 · 手机摄像头远程推流与观看」。
+  - `entry` 三份 `string.json`：`module_desc`、`EntryAbility_desc`、联网/相机权限理由（中英文）改为远程/网络表述。
+  - `pages/ModeSelect.ets`：眉标 `LOCAL CAMERA · 局域网` → `IP CAMERA · 远程`，副标 →「远程手机摄像头」，版权行 →「镜流 v1.0 · 仅供个人使用」。
+  - `pages/Server.ets`：停止推流副标 →「前台推流 · IP 摄像头」；无地址空状态 →「未连接到网络 / 连接网络后这里会显示可访问地址」；「未检测到局域网地址」→「未检测到网络地址」。
+  - `model/CamApi.ets`：网络错误提示 →「（确认地址正确且网络可达）」。
+  - `model/MjpegServer.ets`：内嵌登录页副标 →「熄屏持续推流 · 手机摄像头」。
+  - `docs/PROJECT-README-原始工程说明.md`：开头描述 →「远程手机摄像头」。
+- **保留**：代码注释中「用户用局域网 IP 打开控制台」等事实描述，以及 §14/§16 记录当时状态的历史文字，均非用户可见文案。
+- **验证**：`build_no_lan.log` **BUILD SUCCESSFUL**（0 error）；真机 `samples/nolan_mode.jpeg` 首页眉标「IP CAMERA · 远程」、副标「远程手机摄像头」、版权「仅供个人使用」，`samples/nolan_server.jpeg` 推流页正常，均无「局域网」字样。

@@ -118,21 +118,21 @@ export const LIGHT_THEME: AppTheme = {
   scrim: 'rgba(0,0,0,0.40)',
   glass: 'rgba(255,255,255,0.72)',
   glassStrong: 'rgba(255,255,255,0.92)',
-  glassFill: 'rgba(255,255,255,0.66)',
-  glassFillStrong: 'rgba(255,255,255,0.86)',
-  rimLight: 'rgba(255,255,255,0.92)',
-  glowBrand: 'rgba(10,89,247,0.13)',
-  glowCool: 'rgba(64,186,255,0.12)',
-  glassShadow: 'rgba(24,48,96,0.14)',
+  glassFill: 'rgba(255,255,255,0.74)',
+  glassFillStrong: 'rgba(255,255,255,0.92)',
+  rimLight: 'rgba(255,255,255,0.98)',
+  glowBrand: 'rgba(10,89,247,0.18)',
+  glowCool: 'rgba(64,186,255,0.16)',
+  glassShadow: 'rgba(24,48,96,0.18)',
   fillChip: 'rgba(0,0,0,0.04)',
   shadow: 'rgba(0,0,0,0.08)',
   track: 'rgba(0,0,0,0.10)',
   stage: '#000000',
   /* 页面背景渐变：浅色以冷调蓝白为顶、近白为底，给玻璃层留出可折射的底色；
      深色以纯黑为中段（OLED），顶微蓝、底微灰。 */
-  bgGradTop: '#E3ECFB',
-  bgGradMid: '#F0F4F9',
-  bgGradBottom: '#F8FAFE'
+  bgGradTop: '#DCE9FF',
+  bgGradMid: '#F1F5FC',
+  bgGradBottom: '#FAFBFF'
 };
 
 export const DARK_THEME: AppTheme = {
@@ -169,19 +169,19 @@ export const DARK_THEME: AppTheme = {
   scrim: 'rgba(0,0,0,0.62)',
   glass: 'rgba(28,28,30,0.72)',
   glassStrong: 'rgba(28,28,30,0.92)',
-  glassFill: 'rgba(34,38,48,0.62)',
-  glassFillStrong: 'rgba(26,29,37,0.86)',
-  rimLight: 'rgba(255,255,255,0.26)',
-  glowBrand: 'rgba(77,141,255,0.16)',
-  glowCool: 'rgba(80,190,220,0.10)',
-  glassShadow: 'rgba(0,0,0,0.58)',
+  glassFill: 'rgba(38,43,56,0.70)',
+  glassFillStrong: 'rgba(30,34,45,0.92)',
+  rimLight: 'rgba(255,255,255,0.32)',
+  glowBrand: 'rgba(77,141,255,0.24)',
+  glowCool: 'rgba(80,190,220,0.15)',
+  glassShadow: 'rgba(0,0,0,0.66)',
   fillChip: 'rgba(255,255,255,0.06)',
   shadow: 'rgba(0,0,0,0.50)',
   track: 'rgba(255,255,255,0.14)',
   stage: '#000000',
-  bgGradTop: '#0E1420',
-  bgGradMid: '#000000',
-  bgGradBottom: '#080B12'
+  bgGradTop: '#111C33',
+  bgGradMid: '#04060C',
+  bgGradBottom: '#0B1120'
 };
 
 /**

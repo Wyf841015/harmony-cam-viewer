@@ -1,6 +1,6 @@
-# CamStream 观看端（HarmonyOS NEXT）
+# 镜流 观看端（HarmonyOS NEXT）
 
-局域网摄像头 **纯观看客户端**，界面与功能对标 Android 原生版 `com.hermes.camstream` 的观看端（`ClientActivity`），不对接网页控制台。推流端能力已完全移除。
+远程手机摄像头 **纯观看客户端**，界面与功能对标 Android 原生版 `com.hermes.camstream` 的观看端（`ClientActivity`），不对接网页控制台。推流端能力已完全移除。
 
 连接 Android / 鸿蒙推流端后，可观看画面、原生遥控、快照、录像、复制流地址、修改对方密码。
 

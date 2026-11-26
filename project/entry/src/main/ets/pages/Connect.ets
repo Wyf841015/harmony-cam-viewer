@@ -780,16 +780,28 @@ struct Connect {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      /* 静态环境光：玻璃卡片和底部操作条靠它显出通透层次 */
-      Row()
-        .width(320).height(320).borderRadius(RD.FULL)
-        .backgroundColor(this.t().glowBrand).blur(70)
-        .position({ x: -110, y: -60 })
+      /* 与启动页、推流页一致的品牌渐变底 + 环境光，三页视觉语言统一 */
+      Column()
+        .width('100%').height('100%')
+        .linearGradient({
+          angle: 165,
+          colors: this.dark
+            ? [[this.t().bgGradTop, 0], [this.t().bgGradMid, 0.55], [this.t().bgGradBottom, 1]]
+            : [[this.t().bgGradTop, 0], [this.t().bgGradMid, 0.5], [this.t().bgGradBottom, 1]]
+        })
+      Column()
+        .width('100%').height('100%')
+        .linearGradient({
+          angle: 145,
+          colors: [[this.t().glowBrand, 0], ['rgba(0,0,0,0)', 0.55]]
+        })
         .hitTestBehavior(HitTestMode.None)
-      Row()
-        .width(280).height(280).borderRadius(RD.FULL)
-        .backgroundColor(this.t().glowCool).blur(70)
-        .position({ x: '62%', y: '52%' })
+      Column()
+        .width('100%').height('100%')
+        .linearGradient({
+          angle: 325,
+          colors: [[this.t().glowCool, 0], ['rgba(0,0,0,0)', 0.5]]
+        })
         .hitTestBehavior(HitTestMode.None)
 
       Column() {
@@ -882,6 +894,5 @@ struct Connect {
       }
     }
     .width('100%').height('100%')
-    .backgroundColor(this.t().bg)
   }
 }

@@ -488,7 +488,7 @@ export class CamApi {
     }
     const msg = be?.message ?? '';
     return msg.length > 0
-      ? ('网络错误：' + msg + '（确认两台设备在同一局域网）')
+      ? ('网络错误：' + msg + '（确认地址正确且网络可达）')
       : '未知网络错误，检查网络后重试';
   }
 

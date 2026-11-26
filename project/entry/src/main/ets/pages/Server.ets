@@ -9,7 +9,7 @@ import { preferences } from '@kit.ArkData';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { promptAction } from '@kit.ArkUI';
 import { connection, mdns } from '@kit.NetworkKit';
-import { AppTheme, themeOf, ThemeStore, SP, RD, FS, TAP_MIN, ON_IMAGE } from '../common/Theme';
+import { AppTheme, themeOf, ThemeStore, SP, RD, FS, TAP_MIN, MOTION, ON_IMAGE } from '../common/Theme';
 import { GlassLevel, blurStyle } from '../common/Glass';
 import { AppIcon } from '../components/Icon';
 import {
@@ -824,41 +824,53 @@ struct Server {
   /* ───────── 头部 ───────── */
   @Builder
   headerCard() {
-    Column({ space: SP.XS }) {
-      Row({ space: SP.S }) {
-        Text('CamStream')
-          .fontSize(FS.CAP).fontWeight(FontWeight.Bold)
-          .fontColor(this.t().text2).letterSpacing(0.4)
-        Blank()
-        IconButton({
-          icon: this.dark ? 'sun' : 'moon', px: 36, iconSize: 17, variant: 'glass',
-          onTap: () => { ThemeStore.toggle(); }
-        })
-        IconButton({
-          icon: 'switch', px: 36, iconSize: 17, variant: 'glass',
-          onTap: () => { this.goModeSelect(); }
-        })
+    Row({ space: SP.M }) {
+      /* 品牌徽标：让头部从「一条信息栏」变成有焦点的品牌卡 */
+      Stack() {
+        AppIcon({ name: 'camera', px: 22, color: this.t().onBrand })
       }
-      .width('100%')
+      .width(44).height(44).borderRadius(14)
+      .linearGradient({
+        angle: 145,
+        colors: [[this.t().brand, 0], [this.t().brandGradientEnd, 1]]
+      })
+      .border({ width: 0.5, color: this.t().rimLight })
 
-      Text(this.running
-        ? ((this.lens === 'front' ? '前置  ' : '后置  ') + this.resW + '×' + this.resH
-          + (this.fixedFps > 0 ? ('  ·  固定 ' + this.fixedFps + 'fps') : (this.fpsLimit > 0 ? ('  ·  上限 ' + this.fpsLimit + 'fps') : '  ·  自动帧率'))
-          + (this.micOn ? '  ·  录音中' : ''))
-        : '前台推流 · 局域网 IP 摄像头')
-        .fontSize(FS.MICRO)
-        .fontColor(this.t().text3)
-        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      Column({ space: 3 }) {
+        Row({ space: SP.S }) {
+          Text('镜流')
+            .fontSize(FS.HEAD).fontWeight(FontWeight.Bold)
+            .fontColor(this.t().text1)
+          if (this.running) {
+            Pill({ text: 'LIVE', tone: 'danger', small: true })
+          }
+        }
+        Text(this.running
+          ? ((this.lens === 'front' ? '前置  ' : '后置  ') + this.resW + '×' + this.resH
+            + (this.fixedFps > 0 ? ('  ·  固定 ' + this.fixedFps + 'fps') : (this.fpsLimit > 0 ? ('  ·  上限 ' + this.fpsLimit + 'fps') : '  ·  自动帧率'))
+            + (this.micOn ? '  ·  录音中' : ''))
+          : '前台推流 · IP 摄像头')
+          .fontSize(FS.MICRO).fontColor(this.t().text3)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .layoutWeight(1).alignItems(HorizontalAlign.Start)
+
+      IconButton({
+        icon: this.dark ? 'sun' : 'moon', px: 36, iconSize: 17, variant: 'glass',
+        onTap: () => { ThemeStore.toggle(); }
+      })
+      IconButton({
+        icon: 'switch', px: 36, iconSize: 17, variant: 'glass',
+        onTap: () => { this.goModeSelect(); }
+      })
     }
     .width('100%')
-    .alignItems(HorizontalAlign.Start)
-    .padding({ left: SP.L, right: SP.S, top: SP.S, bottom: SP.M })
-    /* 液态玻璃头部卡：不再用不透明渐变，改成薄玻璃 + 环境光透色 */
+    .padding({ left: SP.L, right: SP.S, top: SP.L, bottom: SP.L })
     .backgroundColor(this.t().glassFill)
     .backgroundBlurStyle(blurStyle(GlassLevel.THIN))
     .border({ width: 0.5, color: this.t().hairline })
-    .borderRadius(RD.CARD)
-    .shadow({ radius: 16, color: this.t().glassShadow, offsetX: 0, offsetY: 5 })
+    .borderRadius(20)
+    .shadow({ radius: 22, color: this.t().glassShadow, offsetX: 0, offsetY: 8 })
   }
 
   /* ───────── 预览卡 ───────── */
@@ -888,6 +900,20 @@ struct Server {
           }
           .width('100%').height('100%').justifyContent(FlexAlign.Center)
         }
+
+        /* 电影感渐变罩：上/下略压暗，让状态胶囊与角标始终清楚，也避免纯黑矩形显得空 */
+        Row()
+          .width('100%').height('100%')
+          .linearGradient({
+            angle: 180,
+            colors: [
+              ['rgba(0,0,0,0.42)', 0],
+              ['rgba(0,0,0,0)', 0.35],
+              ['rgba(0,0,0,0)', 0.68],
+              ['rgba(0,0,0,0.34)', 1]
+            ]
+          })
+          .hitTestBehavior(HitTestMode.None)
 
         /* 左上：状态胶囊 */
         Row({ space: SP.S }) {
@@ -962,8 +988,10 @@ struct Server {
       }
       .width('100%')
       .height(this.previewExpanded ? 380 : 210)
-      .backgroundColor('#000000')
-      .borderRadius(RD.CTRL)
+      .backgroundColor(this.t().stage)
+      .borderRadius(20)
+      .border({ width: 0.5, color: ON_IMAGE.hairline })
+      .shadow({ radius: 20, color: this.t().glassShadow, offsetX: 0, offsetY: 8 })
       .clip(true)
       .onClick(() => {
         if (!this.running) {
@@ -986,10 +1014,24 @@ struct Server {
         onTap: () => { this.startStream(); }
       })
     } else {
-      PrimaryButton({
-        text: '停止推流', icon: 'stop', tone: 'danger',
-        onTap: () => { this.sheet = 'stop'; }
+      /* 破坏性操作改成「描边幽灵按钮」：警示足够，但不再是一整块刺眼粉色 */
+      Row({ space: SP.S }) {
+        AppIcon({ name: 'stop', px: 18, color: this.t().dangerText })
+        Text('停止推流')
+          .fontSize(FS.BODY).fontWeight(FontWeight.Medium)
+          .fontColor(this.t().dangerText)
+      }
+      .width('100%').height(48)
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(this.t().dangerSoft)
+      .border({ width: 1, color: this.t().dangerText })
+      .borderRadius(RD.FULL)
+      .stateStyles({
+        pressed: { .scale({ x: 0.97, y: 0.97 }).opacity(0.9) },
+        normal: { .scale({ x: 1, y: 1 }).opacity(1) }
       })
+      .animation({ duration: MOTION.FAST, curve: Curve.EaseOut })
+      .onClick(() => { this.sheet = 'stop'; })
     }
   }
 
@@ -1005,13 +1047,18 @@ struct Server {
           })
           Text(it.label)
             .fontSize(FS.MICRO)
-            .fontWeight(this.tab === it.key ? FontWeight.Medium : FontWeight.Normal)
-            .fontColor(this.tab === it.key ? this.t().text1 : this.t().text3)
+            .fontWeight(this.tab === it.key ? FontWeight.Bold : FontWeight.Normal)
+            .fontColor(this.tab === it.key ? this.t().brand : this.t().text3)
+          if (this.tab === it.key) {
+            Row()
+              .width(18).height(3).borderRadius(2)
+              .backgroundColor(this.t().brand)
+          }
         }
         .layoutWeight(1)
         .height(52)
         .justifyContent(FlexAlign.Center)
-        .backgroundColor(this.tab === it.key ? this.t().card : Color.Transparent)
+        .backgroundColor(this.tab === it.key ? this.t().glassFillStrong : Color.Transparent)
         .borderRadius(RD.CTRL)
         .shadow({
           radius: this.tab === it.key ? 6 : 0,
@@ -1380,7 +1427,7 @@ struct Server {
         Column() {
           SectionLabel({ text: '流地址（点击复制）' })
           if (this.streamUrls().length === 0) {
-            EmptyHint({ icon: 'wifi', text: '未连接到局域网\n连上 Wi-Fi 后这里会显示可访问地址' })
+            EmptyHint({ icon: 'wifi', text: '未连接到网络\n连接网络后这里会显示可访问地址' })
           } else {
             ForEach(this.streamUrls(), (u: string, i: number) => {
               Row({ space: SP.M }) {
@@ -1400,7 +1447,7 @@ struct Server {
           Divider().strokeWidth(1).color(this.t().divider).margin({ top: SP.S, bottom: SP.S })
           SectionLabel({ text: '本机访问地址' })
           if (this.ips.length === 0) {
-            Text('未检测到局域网地址').fontSize(FS.MICRO).fontColor(this.t().text3)
+            Text('未检测到网络地址').fontSize(FS.MICRO).fontColor(this.t().text3)
           } else {
             ForEach(this.ips, (it: IpItem, i: number) => {
               Row({ space: SP.S }) {
@@ -1561,16 +1608,28 @@ struct Server {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      /* 静态环境光：给玻璃卡片提供可折射的底色，不吃点击、不参与布局 */
-      Row()
-        .width(320).height(320).borderRadius(RD.FULL)
-        .backgroundColor(this.t().glowCool).blur(70)
-        .position({ x: '58%', y: -110 })
+      /* 品牌渐变底 + 两团可见的环境光：玻璃卡有了真正的折射底色 */
+      Column()
+        .width('100%').height('100%')
+        .linearGradient({
+          angle: 165,
+          colors: this.dark
+            ? [[this.t().bgGradTop, 0], [this.t().bgGradMid, 0.55], [this.t().bgGradBottom, 1]]
+            : [[this.t().bgGradTop, 0], [this.t().bgGradMid, 0.5], [this.t().bgGradBottom, 1]]
+        })
+      Column()
+        .width('100%').height('100%')
+        .linearGradient({
+          angle: 145,
+          colors: [[this.t().glowBrand, 0], ['rgba(0,0,0,0)', 0.55]]
+        })
         .hitTestBehavior(HitTestMode.None)
-      Row()
-        .width(300).height(300).borderRadius(RD.FULL)
-        .backgroundColor(this.t().glowBrand).blur(70)
-        .position({ x: -110, y: '45%' })
+      Column()
+        .width('100%').height('100%')
+        .linearGradient({
+          angle: 325,
+          colors: [[this.t().glowCool, 0], ['rgba(0,0,0,0)', 0.5]]
+        })
         .hitTestBehavior(HitTestMode.None)
 
       Column() {
@@ -1625,6 +1684,5 @@ struct Server {
       }
     }
     .width('100%').height('100%')
-    .backgroundColor(this.t().bg)
   }
 }

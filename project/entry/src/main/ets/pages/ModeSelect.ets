@@ -80,27 +80,30 @@ struct ModeSelect {
   @Builder
   identityCard(mode: string, icon: string, title: string, desc: string,
     tag1: string, tag2: string, tone: Tone) {
-    Row({ space: SP.L }) {
+    Row({ space: SP.M }) {
+      Row()
+        .width(3).height(56).borderRadius(2)
+        .backgroundColor(toneColor(this.t(), tone))
       Stack() {
-        AppIcon({ name: icon, px: 28, color: toneColor(this.t(), tone) })
+        AppIcon({ name: icon, px: 30, color: toneColor(this.t(), tone) })
       }
-      .width(56).height(56)
-      .borderRadius(RD.TILE)
+      .width(60).height(60)
+      .borderRadius(18)
       .backgroundColor(toneBg(this.t(), tone))
       .border({ width: 0.5, color: this.t().hairline })
 
       Column({ space: 5 }) {
         Text(title)
-          .fontSize(FS.HEAD).fontWeight(FontWeight.Medium)
+          .fontSize(FS.HEAD).fontWeight(FontWeight.Bold)
           .fontColor(this.t().text1)
         Text(desc)
           .fontSize(FS.CAP).fontColor(this.t().text3)
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         Row({ space: 6 }) {
-          Pill({ text: tag1, tone: 'plain', small: true })
+          Pill({ text: tag1, tone: tone, small: true })
           Pill({ text: tag2, tone: 'plain', small: true })
         }
-        .margin({ top: 2 })
+        .margin({ top: 4 })
       }
       .layoutWeight(1).alignItems(HorizontalAlign.Start)
 
@@ -110,13 +113,13 @@ struct ModeSelect {
     .padding(SP.L)
     .backgroundColor(this.t().glassFill)
     .backgroundBlurStyle(blurStyle(GlassLevel.THIN))
-    .borderRadius(RD.CARD)
+    .borderRadius(20)
     .border({ width: 0.5, color: this.t().hairline })
-    .shadow({ radius: 18, color: this.t().glassShadow, offsetX: 0, offsetY: 6 })
+    .shadow({ radius: 22, color: this.t().glassShadow, offsetX: 0, offsetY: 8 })
     .stateStyles({
       pressed: {
-        .scale({ x: 0.985, y: 0.985 })
-          .opacity(0.94)
+        .scale({ x: 0.98, y: 0.98 })
+          .opacity(0.92)
       },
       normal: {
         .scale({ x: 1, y: 1 })
@@ -221,7 +224,7 @@ struct ModeSelect {
 
       if (this.sheet === 'license') {
         Scroll() {
-          Text('CamStream 使用以下开源组件：\n\n' +
+          Text('镜流 使用以下开源组件：\n\n' +
             '· AndroidX / Jetpack（Apache License 2.0）\n' +
             '· Media3 ExoPlayer（Apache License 2.0）\n' +
             '· CameraX（Apache License 2.0）\n' +
@@ -293,19 +296,20 @@ struct ModeSelect {
 
       /* 液态玻璃需要「可折射的底色」：两团静态柔光垫在内容下方。
          半径够大 + 70vp 模糊，避免早期小圆光斑在 3x 屏露出方形接缝。 */
-      Row()
-        .width(320).height(320)
-        .borderRadius(RD.FULL)
-        .backgroundColor(this.t().glowBrand)
-        .blur(70)
-        .position({ x: -100, y: 30 })
+      /* 对角线环境光：用整屏渐变代替圆形光斑，没有可见边界，玻璃折射更自然 */
+      Column()
+        .width('100%').height('100%')
+        .linearGradient({
+          angle: 145,
+          colors: [[this.t().glowBrand, 0], ['rgba(0,0,0,0)', 0.55]]
+        })
         .hitTestBehavior(HitTestMode.None)
-      Row()
-        .width(300).height(300)
-        .borderRadius(RD.FULL)
-        .backgroundColor(this.t().glowCool)
-        .blur(70)
-        .position({ x: '62%', y: '42%' })
+      Column()
+        .width('100%').height('100%')
+        .linearGradient({
+          angle: 325,
+          colors: [[this.t().glowCool, 0], ['rgba(0,0,0,0)', 0.5]]
+        })
         .hitTestBehavior(HitTestMode.None)
 
       /* 内容 */
@@ -325,38 +329,51 @@ struct ModeSelect {
 
         Scroll() {
           Column() {
-            /* 品牌区 */
+            /* 品牌区：徽标 + 眉标 + 主标题 + 一条品牌渐变短线，建立清晰视觉焦点 */
             Column({ space: SP.S }) {
+              Pill({ text: 'IP CAMERA · 远程', tone: 'brand', small: true })
+
               Stack() {
-                AppIcon({ name: 'camera', px: 36, color: this.t().onBrand })
+                AppIcon({ name: 'camera', px: 38, color: this.t().onBrand })
               }
-              .width(80).height(80)
-              .borderRadius(RD.SHEET)
+              .width(88).height(88)
+              .borderRadius(26)
               .linearGradient({
                 angle: 145,
                 colors: [[this.t().brand, 0], [this.t().brandGradientEnd, 1]]
               })
               .border({ width: 0.5, color: this.t().rimLight })
-              .shadow({ radius: 20, color: this.t().brandLine, offsetX: 0, offsetY: 8 })
+              .shadow({ radius: 26, color: this.t().brandLine, offsetX: 0, offsetY: 10 })
+              .margin({ top: SP.S })
 
-              Text('CamStream')
+              Text('镜流')
                 .fontSize(FS.DISPLAY).fontWeight(FontWeight.Bold)
                 .fontColor(this.t().text1).letterSpacing(0.4)
-                .margin({ top: SP.S })
-              Text('局域网手机摄像头')
+              Text('远程手机摄像头')
                 .fontSize(FS.CAP).fontColor(this.t().text3).letterSpacing(2)
+
+              Row()
+                .width(64).height(3).borderRadius(2)
+                .linearGradient({
+                  angle: 0,
+                  colors: [[this.t().brand, 0], [this.t().brandGradientEnd, 1]]
+                })
+                .margin({ top: SP.S })
             }
             .width('100%')
-            .margin({ top: SP.XXL, bottom: SP.XXL })
+            .margin({ top: SP.XL, bottom: SP.XL })
 
             /* 选择提示 */
             Row({ space: SP.S }) {
+              Row()
+                .width(3).height(14).borderRadius(2)
+                .backgroundColor(this.t().brand)
               Text('这次要做什么？')
-                .fontSize(FS.CAP).fontWeight(FontWeight.Medium)
-                .fontColor(this.t().text2).letterSpacing(0.4)
+                .fontSize(FS.CAP).fontWeight(FontWeight.Bold)
+                .fontColor(this.t().text1).letterSpacing(0.4)
               Blank()
             }
-            .width('100%').padding({ left: 2, bottom: SP.M })
+            .width('100%').padding({ left: 2, bottom: SP.S })
 
             /* 两张身份卡 */
             Column({ space: SP.M }) {
@@ -412,7 +429,7 @@ struct ModeSelect {
             Column({ space: 4 }) {
               Text('© 2026 Wyf841015')
                 .fontSize(FS.MICRO).fontColor(this.t().text3)
-              Text('CamStream v1.0 · 仅供局域网内个人使用')
+              Text('镜流 v1.0 · 仅供个人使用')
                 .fontSize(FS.MICRO).fontColor(this.t().text3)
             }
             .width('100%').margin({ top: SP.XXL, bottom: SP.XXL })
