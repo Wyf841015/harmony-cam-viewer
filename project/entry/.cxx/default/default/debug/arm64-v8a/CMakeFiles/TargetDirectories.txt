@@ -1,4 +1,0 @@
-D:/HarmonyOS/Workspace/harmony-cam-server-handoff-20261125/project/entry/.cxx/default/default/debug/arm64-v8a/CMakeFiles/camstream_player.dir
-D:/HarmonyOS/Workspace/harmony-cam-server-handoff-20261125/project/entry/.cxx/default/default/debug/arm64-v8a/CMakeFiles/camstream_encoder.dir
-D:/HarmonyOS/Workspace/harmony-cam-server-handoff-20261125/project/entry/.cxx/default/default/debug/arm64-v8a/CMakeFiles/edit_cache.dir
-D:/HarmonyOS/Workspace/harmony-cam-server-handoff-20261125/project/entry/.cxx/default/default/debug/arm64-v8a/CMakeFiles/rebuild_cache.dir
