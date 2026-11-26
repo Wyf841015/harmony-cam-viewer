@@ -5,6 +5,15 @@
     "description": "$string:module_desc",
     "mainElement": "EntryAbility",
     "deviceTypes": ["phone", "tablet", "2in1"],
+    /* HarmonyOS 7 / API26 沉浸光感：让 Toggle、Slider、Select、菜单、Toast 等
+       系统控件默认接入系统材质。targetSdkVersion 已是 26.0.0，满足生效前提。
+       自绘容器不走这里，统一在 common/Glass.ets 做低版本降级。 */
+    "metadata": [
+      {
+        "name": "ohos.arkui.UIMaterial.state",
+        "value": "enable"
+      }
+    ],
     "deliveryWithInstall": true,
     "installationFree": false,
     "pages": "$profile:main_pages",

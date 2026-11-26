@@ -5,6 +5,7 @@
 import { CamApi, CamState, ResOption } from '../model/CamApi';
 import { buildAddrList, StreamAddr, copyText } from '../model/ClipboardUtil';
 import { AppTheme, themeOf, SP, RD, FS, ON_IMAGE } from '../common/Theme';
+import { GlassLevel, blurStyle } from '../common/Glass';
 import { AppIcon } from './Icon';
 import {
   SectionLabel, ToggleRow, SliderRow, ChoiceRow, EmptyHint, DragHandle, IconButton
@@ -153,7 +154,11 @@ export struct ControlPanel {
         .layoutWeight(1)
         .height(this.compact ? 38 : 52)
         .justifyContent(FlexAlign.Center)
-        .backgroundColor(this.tab === it.key ? this.t().card : Color.Transparent)
+        .backgroundColor(this.tab === it.key ? this.t().glassFillStrong : Color.Transparent)
+        .border({
+          width: this.tab === it.key ? 0.5 : 0,
+          color: this.t().rimLight
+        })
         .borderRadius(RD.CTRL)
         .shadow({
           radius: this.tab === it.key ? 6 : 0,
@@ -165,7 +170,8 @@ export struct ControlPanel {
     }
     .width('100%')
     .padding(4)
-    .backgroundColor(this.t().fillChip)
+    .backgroundColor(this.t().glassFill)
+    .border({ width: 0.5, color: this.t().hairline })
     .borderRadius(RD.TILE)
   }
 
@@ -181,7 +187,7 @@ export struct ControlPanel {
           Text('切镜头').fontSize(FS.CAP).fontColor(this.t().text1)
         }
         .layoutWeight(1).height(48).justifyContent(FlexAlign.Center)
-        .backgroundColor(this.t().fill).borderRadius(RD.CTRL)
+        .backgroundColor(this.t().glassFill).border({ width: 0.5, color: this.t().hairline }).borderRadius(RD.CTRL)
         .onClick(() => {
           if (this.api === null) { this.flash('控制不可用（未登录远端）'); return; }
           this.run(this.api.switchCamera(), '切镜头', true);
@@ -195,7 +201,7 @@ export struct ControlPanel {
           AppIcon({ name: 'chevron', px: 12, color: this.t().text3 })
         }
         .layoutWeight(1.4).height(48).justifyContent(FlexAlign.Center)
-        .backgroundColor(this.t().fill).borderRadius(RD.CTRL)
+        .backgroundColor(this.t().glassFill).border({ width: 0.5, color: this.t().hairline }).borderRadius(RD.CTRL)
         .onClick(() => {
           if (this.resolutions().length === 0) {
             this.flash(this.state === null ? '还没拿到远端状态' : '远端未上报分辨率列表');
@@ -453,7 +459,8 @@ export struct ControlPanel {
       TextInput({ text: this.newPwd, placeholder: '新密码（4-6 位数字）' })
         .type(InputType.Number)
         .height(48)
-        .backgroundColor(this.t().fill)
+        .backgroundColor(this.t().glassFill)
+        .border({ width: 0.5, color: this.t().hairline })
         .borderRadius(RD.CTRL)
         .fontSize(FS.BODY)
         .fontColor(this.t().text1)
@@ -537,8 +544,10 @@ export struct ControlPanel {
     }
     .width('100%').height('100%')
     .padding(SP.L)
-    .backgroundColor(this.t().card).borderRadius(RD.SHEET)
-    .border({ width: 1, color: this.t().border })
+    .backgroundColor(this.t().glassFillStrong).borderRadius(RD.SHEET)
+    .backgroundBlurStyle(blurStyle(GlassLevel.REGULAR))
+    .border({ width: 0.5, color: this.t().rimLight })
+    .shadow({ radius: 24, color: this.t().glassShadow, offsetX: 0, offsetY: 10 })
   }
 
   /** 16:9 这类比例文案；约不出来的就用小数比，别甩出 204:115 这种读不懂的整数比 */
@@ -574,7 +583,7 @@ export struct ControlPanel {
   }
 
   build() {
-    Stack({ alignContent: Alignment.Center }) {
+    Stack({ alignContent: Alignment.Top }) {
       Column({ space: this.compact ? SP.XS : SP.M }) {
         /* 横屏不放拖拽柄：它不是可拖动的半模态，只是视觉装饰，白占高度 */
         if (!this.compact) { DragHandle() }
@@ -629,12 +638,25 @@ export struct ControlPanel {
         .backgroundColor(this.t().scrim)
         .borderRadius(RD.SHEET)
       }
+
+      /* 玻璃上沿高光：让浮层看起来是「有厚度的一片玻璃」而不是半透明色块 */
+      Row()
+        .width('100%').height(0.5)
+        .linearGradient({
+          angle: 0,
+          colors: [
+            [this.t().hairline, 0],
+            [this.t().rimLight, 0.5],
+            [this.t().hairline, 1]
+          ]
+        })
+        .hitTestBehavior(HitTestMode.None)
     }
     .width('100%').height('100%')
-    .backgroundColor(this.t().glassStrong)
+    .backgroundColor(this.t().glassFillStrong)
     .backdropBlur(30)
     .borderRadius(RD.SHEET)
     .border({ width: 0.5, color: this.t().hairline })
-    .shadow({ radius: 28, color: this.t().shadow, offsetX: 0, offsetY: 12 })
+    .shadow({ radius: 28, color: this.t().glassShadow, offsetX: 0, offsetY: 12 })
   }
 }

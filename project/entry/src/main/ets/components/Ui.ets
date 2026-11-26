@@ -8,6 +8,7 @@
  * - 所有组件读 AppStorage 的 dark 自动适配深浅色
  */
 import { AppTheme, themeOf, SP, RD, FS, TAP_MIN, MOTION } from '../common/Theme';
+import { GlassLevel, blurStyle, TOGGLE_GLASS, SLIDER_GLASS } from '../common/Glass';
 import { AppIcon } from './Icon';
 
 export type Tone = 'plain' | 'brand' | 'success' | 'warn' | 'danger';
@@ -76,15 +77,33 @@ export struct SurfaceCard {
   }
 
   build() {
-    Column() {
-      this.content()
+    /* 液态玻璃卡：半透明填充让页面底色的环境光透上来，薄模糊做折射，
+       顶边 0.5vp 高光线负责「玻璃厚度」，柔和投影负责离层感。 */
+    Stack({ alignContent: Alignment.Top }) {
+      Column() {
+        this.content()
+      }
+      .width('100%')
+      .padding(this.pad)
+
+      Row()
+        .width('100%').height(0.5)
+        .linearGradient({
+          angle: 0,
+          colors: [
+            [themeOf(this.dark).hairline, 0],
+            [themeOf(this.dark).rimLight, 0.5],
+            [themeOf(this.dark).hairline, 1]
+          ]
+        })
+        .hitTestBehavior(HitTestMode.None)
     }
     .width('100%')
-    .padding(this.pad)
-    .backgroundColor(themeOf(this.dark).card)
     .borderRadius(this.radius)
-    .border({ width: 0.5, color: themeOf(this.dark).border })
-    .shadow({ radius: 12, color: themeOf(this.dark).shadow, offsetX: 0, offsetY: 3 })
+    .backgroundColor(themeOf(this.dark).glassFill)
+    .backgroundBlurStyle(blurStyle(GlassLevel.THIN))
+    .border({ width: 0.5, color: themeOf(this.dark).hairline })
+    .shadow({ radius: 18, color: themeOf(this.dark).glassShadow, offsetX: 0, offsetY: 6 })
   }
 }
 
@@ -97,7 +116,7 @@ export struct DragHandle {
     Row()
       .width(36).height(4)
       .borderRadius(RD.FULL)
-      .backgroundColor(this.dark ? 'rgba(255,255,255,0.24)' : 'rgba(0,0,0,0.16)')
+      .backgroundColor(this.dark ? 'rgba(255,255,255,0.30)' : 'rgba(0,0,0,0.20)')
       .margin({ bottom: SP.S })
   }
 }
@@ -119,7 +138,9 @@ export struct Pill {
         left: this.small ? 8 : 10, right: this.small ? 8 : 10,
         top: this.small ? 2 : 3, bottom: this.small ? 2 : 3
       })
-      .backgroundColor(toneBg(themeOf(this.dark), this.tone))
+      .backgroundColor(this.tone === 'plain'
+        ? themeOf(this.dark).glassFillStrong : toneBg(themeOf(this.dark), this.tone))
+      .border({ width: 0.5, color: themeOf(this.dark).hairline })
       .borderRadius(RD.FULL)
   }
 }
@@ -150,10 +171,10 @@ export struct IconButton {
     .width(this.px).height(this.px)
     .borderRadius(RD.FULL)
     .backgroundColor(this.bgOverride.length > 0 ? this.bgOverride
-      : (this.variant === 'glass' ? themeOf(this.dark).glass
-        : (this.variant === 'soft' ? toneBg(themeOf(this.dark), this.tone) : Color.Transparent)))
+      : (this.variant === 'glass' ? themeOf(this.dark).glassFillStrong
+        : (this.variant === 'soft' ? themeOf(this.dark).glassFill : Color.Transparent)))
     .border({
-      width: this.variant === 'soft' && this.bgOverride.length === 0 ? 0.5 : 0,
+      width: (this.variant === 'soft' || this.variant === 'glass') && this.bgOverride.length === 0 ? 0.5 : 0,
       color: themeOf(this.dark).hairline
     })
     /* 按钮自己吃掉点击，不要透给下层的手势层（播放页会因此误收/误开控制栏） */
@@ -254,7 +275,8 @@ export struct SettingRow {
           }
           .width(40).height(40)
           .borderRadius(RD.CTRL)
-          .backgroundColor(themeOf(this.dark).fill)
+          .backgroundColor(themeOf(this.dark).glassFill)
+          .border({ width: 0.5, color: themeOf(this.dark).hairline })
         }
         Column({ space: 2 }) {
           Text(this.title)
@@ -326,7 +348,9 @@ export struct ToggleRow {
           Stack() {
             AppIcon({ name: this.icon, px: 20, color: themeOf(this.dark).text2 })
           }
-          .width(40).height(40).borderRadius(RD.CTRL).backgroundColor(themeOf(this.dark).fill)
+          .width(40).height(40).borderRadius(RD.CTRL)
+          .backgroundColor(themeOf(this.dark).glassFill)
+          .border({ width: 0.5, color: themeOf(this.dark).hairline })
         }
         Column({ space: 2 }) {
           Text(this.title).fontSize(FS.BODY).fontColor(themeOf(this.dark).text1)
@@ -338,6 +362,9 @@ export struct ToggleRow {
 
         Toggle({ type: ToggleType.Switch, isOn: this.on })
           .selectedColor(themeOf(this.dark).brand)
+          /* API26 系统材质：Toggle 属于生效范围内，厚度用 THIN 保持轻透；
+             通过 AttributeModifier 做版本守卫，低版本保持原来的实色开关。 */
+          .attributeModifier(TOGGLE_GLASS)
           .onChange((v: boolean) => {
             this.on = v;          // 立刻反映到 UI
             this.onToggle(v);
@@ -421,6 +448,8 @@ export struct SliderRow {
         .blockColor(themeOf(this.dark).card)
         .blockBorderWidth(2)
         .blockBorderColor(themeOf(this.dark).brand)
+        /* 滑杆同属 API26 系统材质生效范围；ULTRA_THIN 不会把轨道糊成一团 */
+        .attributeModifier(SLIDER_GLASS)
         .onChange((v: number, mode: SliderChangeMode) => {
           this.local = v;
           this.dragging = mode !== SliderChangeMode.End && mode !== SliderChangeMode.Click;
@@ -515,6 +544,7 @@ export struct InfoBanner {
     .width('100%')
     .padding({ left: SP.M, right: SP.M, top: 10, bottom: 10 })
     .backgroundColor(toneBg(themeOf(this.dark), this.tone))
+    .border({ width: 0.5, color: themeOf(this.dark).hairline })
     .borderRadius(RD.CTRL)
   }
 }
@@ -531,7 +561,9 @@ export struct EmptyHint {
       Stack() {
         AppIcon({ name: this.icon, px: 24, color: themeOf(this.dark).text3 })
       }
-      .width(56).height(56).borderRadius(RD.TILE).backgroundColor(themeOf(this.dark).fill)
+      .width(56).height(56).borderRadius(RD.TILE)
+      .backgroundColor(themeOf(this.dark).glassFill)
+      .border({ width: 0.5, color: themeOf(this.dark).hairline })
 
       Text(this.text)
         .fontSize(FS.CAP).fontColor(themeOf(this.dark).text3)

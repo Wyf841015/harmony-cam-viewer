@@ -12,6 +12,7 @@ import { ClientStore, RecentEntry } from '../model/ClientStore';
 import { DeviceStore, DeviceEntry } from '../model/DeviceStore';
 import { PlayerProtocol } from '../model/NativePlayer';
 import { AppTheme, themeOf, ThemeStore, SP, RD, FS, TAP_MIN, MOTION } from '../common/Theme';
+import { GlassLevel, blurStyle, TOGGLE_GLASS } from '../common/Glass';
 import { AppIcon } from '../components/Icon';
 import {
   SurfaceCard, SectionLabel, ChoiceRow, PrimaryButton,
@@ -434,7 +435,7 @@ struct Connect {
                   AppIcon({ name: 'more', px: 16, color: this.t().text3 })
                 }
                 .width(32).height(32).borderRadius(RD.FULL)
-                .backgroundColor(this.t().fill)
+                .backgroundColor(this.t().glassFill)
                 .onClick(() => { this.openEdit(d); })
               }
               .width('100%').height('100%')
@@ -498,7 +499,7 @@ struct Connect {
         TextInput({ text: this.host, placeholder: '192.168.1.24 或 https://cam.example.com:16607' })
           .height(48)
           .padding({ left: SP.M, right: SP.M })
-          .backgroundColor(this.t().fill)
+          .backgroundColor(this.t().glassFill)
           .borderRadius(RD.CTRL)
           .fontSize(FS.BODY)
           .fontColor(this.t().text1)
@@ -520,7 +521,7 @@ struct Connect {
           .type(this.showPwd ? InputType.Normal : InputType.Password)
           .height(48)
           .padding({ left: SP.M, right: SP.M })
-          .backgroundColor(this.t().fill)
+          .backgroundColor(this.t().glassFill)
           .borderRadius(RD.CTRL)
           .fontSize(FS.BODY)
           .fontColor(this.t().text1)
@@ -575,7 +576,7 @@ struct Connect {
               Stack() {
                 AppIcon({ name: 'clock', px: 16, color: this.t().text2 })
               }
-              .width(30).height(30).borderRadius(10).backgroundColor(this.t().fill)
+              .width(30).height(30).borderRadius(10).backgroundColor(this.t().glassFill)
 
               Column({ space: 2 }) {
                 Text(r.name.length > 0 ? r.name : this.shortHost(r.host))
@@ -642,12 +643,12 @@ struct Connect {
         + '    协议：' + this.mode + '    密码：' + (this.pwd.length > 0 ? '已填' : '未填'))
         .fontSize(FS.MICRO).fontColor(this.t().text3).width('100%')
       TextInput({ text: this.newName, placeholder: '名称' })
-        .height(48).backgroundColor(this.t().fill).borderRadius(RD.CTRL)
+        .height(48).backgroundColor(this.t().glassFill).borderRadius(RD.CTRL)
         .fontSize(FS.BODY).fontColor(this.t().text1)
         .onChange((v: string) => { this.newName = v; })
       Row({ space: SP.S }) {
         Button('取消').layoutWeight(1).height(TAP_MIN)
-          .fontColor(this.t().text1).backgroundColor(this.t().fill).borderRadius(RD.FULL)
+          .fontColor(this.t().text1).backgroundColor(this.t().glassFill).borderRadius(RD.FULL)
           .onClick(() => { this.sheet = ''; })
         Button('保存').layoutWeight(1).height(TAP_MIN)
           .fontColor(this.t().onBrand).backgroundColor(this.t().brand).borderRadius(RD.FULL)
@@ -667,7 +668,9 @@ struct Connect {
       .width('100%')
     }
     .width('100%').padding(SP.XL)
-    .backgroundColor(this.t().card).borderRadius(RD.SHEET)
+    .backgroundColor(this.t().glassFillStrong).borderRadius(RD.SHEET)
+    .backgroundBlurStyle(blurStyle(GlassLevel.REGULAR))
+    .border({ width: 0.5, color: this.t().rimLight })
   }
 
   @Builder
@@ -680,7 +683,7 @@ struct Connect {
         .fontSize(FS.CAP).fontColor(this.t().text3).width('100%')
       Row({ space: SP.S }) {
         Button('取消').layoutWeight(1).height(TAP_MIN)
-          .fontColor(this.t().text1).backgroundColor(this.t().fill).borderRadius(RD.FULL)
+          .fontColor(this.t().text1).backgroundColor(this.t().glassFill).borderRadius(RD.FULL)
           .onClick(() => { this.sheet = ''; })
         Button('删除').layoutWeight(1).height(TAP_MIN)
           .fontColor(this.t().onDanger).backgroundColor(this.t().danger).borderRadius(RD.FULL)
@@ -692,7 +695,9 @@ struct Connect {
       .width('100%').margin({ top: SP.S })
     }
     .width('100%').padding(SP.XL)
-    .backgroundColor(this.t().card).borderRadius(RD.SHEET)
+    .backgroundColor(this.t().glassFillStrong).borderRadius(RD.SHEET)
+    .backgroundBlurStyle(blurStyle(GlassLevel.REGULAR))
+    .border({ width: 0.5, color: this.t().rimLight })
   }
 
   /* ───────── 编辑已存服务器 ───────── */
@@ -709,14 +714,14 @@ struct Connect {
       TextInput({ text: this.editName, placeholder: '名称（可留空，默认用主机名）' })
         .height(48)
         .padding({ left: SP.M, right: SP.M })
-        .backgroundColor(this.t().fill).borderRadius(RD.CTRL)
+        .backgroundColor(this.t().glassFill).borderRadius(RD.CTRL)
         .fontSize(FS.BODY).fontColor(this.t().text1).placeholderColor(this.t().text3)
         .onChange((v: string) => { this.editName = v; })
 
       TextInput({ text: this.editAddr, placeholder: '地址，如 https://192.168.1.24:16607' })
         .height(48)
         .padding({ left: SP.M, right: SP.M })
-        .backgroundColor(this.t().fill).borderRadius(RD.CTRL)
+        .backgroundColor(this.t().glassFill).borderRadius(RD.CTRL)
         .fontSize(FS.BODY).fontColor(this.t().text1).placeholderColor(this.t().text3)
         .onChange((v: string) => { this.editAddr = v; })
 
@@ -724,7 +729,7 @@ struct Connect {
         .type(InputType.Password)
         .height(48)
         .padding({ left: SP.M, right: SP.M })
-        .backgroundColor(this.t().fill).borderRadius(RD.CTRL)
+        .backgroundColor(this.t().glassFill).borderRadius(RD.CTRL)
         .fontSize(FS.BODY).fontColor(this.t().text1).placeholderColor(this.t().text3)
         .onChange((v: string) => { this.editPwd = v; })
 
@@ -748,7 +753,7 @@ struct Connect {
 
       Row({ space: SP.S }) {
         Button('取消').layoutWeight(1).height(TAP_MIN)
-          .fontColor(this.t().text1).backgroundColor(this.t().fill).borderRadius(RD.FULL)
+          .fontColor(this.t().text1).backgroundColor(this.t().glassFill).borderRadius(RD.FULL)
           .onClick(() => { this.sheet = ''; })
         Button('保存').layoutWeight(1).height(TAP_MIN)
           .fontColor(this.t().onBrand).backgroundColor(this.t().brand).borderRadius(RD.FULL)
@@ -768,11 +773,25 @@ struct Connect {
       })
     }
     .width('100%').padding(SP.XL)
-    .backgroundColor(this.t().card).borderRadius(RD.SHEET)
+    .backgroundColor(this.t().glassFillStrong).borderRadius(RD.SHEET)
+    .backgroundBlurStyle(blurStyle(GlassLevel.REGULAR))
+    .border({ width: 0.5, color: this.t().rimLight })
   }
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
+      /* 静态环境光：玻璃卡片和底部操作条靠它显出通透层次 */
+      Row()
+        .width(320).height(320).borderRadius(RD.FULL)
+        .backgroundColor(this.t().glowBrand).blur(70)
+        .position({ x: -110, y: -60 })
+        .hitTestBehavior(HitTestMode.None)
+      Row()
+        .width(280).height(280).borderRadius(RD.FULL)
+        .backgroundColor(this.t().glowCool).blur(70)
+        .position({ x: '62%', y: '52%' })
+        .hitTestBehavior(HitTestMode.None)
+
       Column() {
         /* 顶部 */
         Column() {
@@ -796,6 +815,7 @@ struct Connect {
             Row({ space: SP.M }) {
               Toggle({ type: ToggleType.Switch, isOn: this.remember })
                 .selectedColor(this.t().brand)
+                .attributeModifier(TOGGLE_GLASS)
                 .onChange((v: boolean) => { this.remember = v; })
               Column({ space: 2 }) {
                 Text('记住地址和密码').fontSize(FS.BODY).fontColor(this.t().text1)
@@ -836,10 +856,10 @@ struct Connect {
         }
         .width('100%')
         .padding({ left: SP.PAGE, right: SP.PAGE, top: SP.M, bottom: SP.L + this.bottomInset })
-        .backgroundColor(this.t().glassStrong)
+        .backgroundColor(this.t().glassFillStrong)
         .backdropBlur(30)
         .borderWidth({ top: 0.5 })
-        .borderColor(this.t().hairline)
+        .borderColor(this.t().rimLight)
       }
       .width('100%').height('100%')
 

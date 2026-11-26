@@ -10,6 +10,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { promptAction } from '@kit.ArkUI';
 import { connection, mdns } from '@kit.NetworkKit';
 import { AppTheme, themeOf, ThemeStore, SP, RD, FS, TAP_MIN, ON_IMAGE } from '../common/Theme';
+import { GlassLevel, blurStyle } from '../common/Glass';
 import { AppIcon } from '../components/Icon';
 import {
   SurfaceCard, SectionLabel, SettingRow, ToggleRow, SliderRow, ChoiceRow,
@@ -852,15 +853,12 @@ struct Server {
     .width('100%')
     .alignItems(HorizontalAlign.Start)
     .padding({ left: SP.L, right: SP.S, top: SP.S, bottom: SP.M })
-    .linearGradient({
-      angle: 135,
-      /* 深色下原来的 #16233A/#101823 是带蓝相的「海军蓝」，在全黑页面里
-         像一块异物，也与全局黑底主题脱节。改成中性灰阶抬升。 */
-      colors: this.dark
-        ? [['#1A1D23', 0], ['#101318', 1]]
-        : [['#E9F1FE', 0], ['#DCE8FA', 1]]
-    })
+    /* 液态玻璃头部卡：不再用不透明渐变，改成薄玻璃 + 环境光透色 */
+    .backgroundColor(this.t().glassFill)
+    .backgroundBlurStyle(blurStyle(GlassLevel.THIN))
+    .border({ width: 0.5, color: this.t().hairline })
     .borderRadius(RD.CARD)
+    .shadow({ radius: 16, color: this.t().glassShadow, offsetX: 0, offsetY: 5 })
   }
 
   /* ───────── 预览卡 ───────── */
@@ -1044,7 +1042,7 @@ struct Server {
                 .fontSize(FS.BODY).fontColor(this.t().text1).maxLines(1)
             }
             .layoutWeight(1).height(48).justifyContent(FlexAlign.Center)
-            .backgroundColor(this.t().fill).borderRadius(RD.CTRL)
+            .backgroundColor(this.t().glassFill).border({ width: 0.5, color: this.t().hairline }).borderRadius(RD.CTRL)
             .onClick(() => { this.switchLens(); })
 
             Row({ space: 6 }) {
@@ -1053,7 +1051,7 @@ struct Server {
                 .fontSize(FS.BODY).fontColor(this.t().text1).maxLines(1)
             }
             .layoutWeight(1.6).height(48).justifyContent(FlexAlign.Center)
-            .backgroundColor(this.t().fill).borderRadius(RD.CTRL)
+            .backgroundColor(this.t().glassFill).border({ width: 0.5, color: this.t().hairline }).borderRadius(RD.CTRL)
             .onClick(() => {
               if (this.sizes.length === 0) {
                 this.toast('分辨率列表尚未就绪，请先启动推流');
@@ -1268,7 +1266,8 @@ struct Server {
         TextInput({ text: this.pwdInput, placeholder: '新密码（至少 4 位）' })
           .type(InputType.Number)
           .height(48)
-          .backgroundColor(this.t().fill)
+          .backgroundColor(this.t().glassFill)
+          .border({ width: 0.5, color: this.t().hairline })
           .borderRadius(RD.CTRL)
           .fontSize(FS.BODY)
           .onChange((v: string) => { this.pwdInput = v; })
@@ -1502,7 +1501,9 @@ struct Server {
       .height(320).width('100%')
     }
     .width('100%').padding(SP.XL)
-    .backgroundColor(this.t().card).borderRadius(RD.SHEET)
+    .backgroundColor(this.t().glassFillStrong).borderRadius(RD.SHEET)
+    .backgroundBlurStyle(blurStyle(GlassLevel.REGULAR))
+    .border({ width: 0.5, color: this.t().rimLight })
   }
 
   @Builder
@@ -1525,7 +1526,9 @@ struct Server {
       .height(300).width('100%')
     }
     .width('100%').padding(SP.XL)
-    .backgroundColor(this.t().card).borderRadius(RD.SHEET)
+    .backgroundColor(this.t().glassFillStrong).borderRadius(RD.SHEET)
+    .backgroundBlurStyle(blurStyle(GlassLevel.REGULAR))
+    .border({ width: 0.5, color: this.t().rimLight })
   }
 
   @Builder
@@ -1538,7 +1541,8 @@ struct Server {
       Row({ space: SP.S }) {
         Button('继续推流')
           .layoutWeight(1).height(48).fontSize(FS.BODY)
-          .fontColor(this.t().text1).backgroundColor(this.t().fill)
+          .fontColor(this.t().text1).backgroundColor(this.t().glassFill)
+          .border({ width: 0.5, color: this.t().hairline })
           .borderRadius(RD.FULL)
           .onClick(() => { this.sheet = ''; })
         Button('停止')
@@ -1550,11 +1554,25 @@ struct Server {
       .width('100%').margin({ top: SP.S })
     }
     .width('100%').padding(SP.XL)
-    .backgroundColor(this.t().card).borderRadius(RD.SHEET)
+    .backgroundColor(this.t().glassFillStrong).borderRadius(RD.SHEET)
+    .backgroundBlurStyle(blurStyle(GlassLevel.REGULAR))
+    .border({ width: 0.5, color: this.t().rimLight })
   }
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
+      /* 静态环境光：给玻璃卡片提供可折射的底色，不吃点击、不参与布局 */
+      Row()
+        .width(320).height(320).borderRadius(RD.FULL)
+        .backgroundColor(this.t().glowCool).blur(70)
+        .position({ x: '58%', y: -110 })
+        .hitTestBehavior(HitTestMode.None)
+      Row()
+        .width(300).height(300).borderRadius(RD.FULL)
+        .backgroundColor(this.t().glowBrand).blur(70)
+        .position({ x: -110, y: '45%' })
+        .hitTestBehavior(HitTestMode.None)
+
       Column() {
         Scroll() {
           Column({ space: SP.M }) {

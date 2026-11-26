@@ -552,3 +552,59 @@ SPS/PPS 带起始码 ✓、无 camstreamframe 污染 ✓、后续 IDR `00 00 00 
   4. 若始终无改善，可考虑后续加原生 AEC 库（以本机播放流为参考做跨设备抵消，成本高）。
 - **待用户确认**：本次修改是否消除了啸叫。若仍啸叫，请说明观看端具体形态（哪台设备/浏览器/App）
   与是否戴耳机，以便决定是否继续做播放端静音控制或原生 AEC。
+
+---
+
+## 13. API26 液态玻璃 UI 改造（2026-11-26）
+
+### 13.1 目标与边界
+
+- 目标：在已完成 API12→26 升级的基础上，按 HarmonyOS 7「沉浸光感 / 系统材质」规范做液态玻璃化，
+  提升通透层次与美感；**不改变任何业务逻辑、接口与控制行为**。
+- 兼容边界：`compatibleSdkVersion` 仍为 `5.0.0(12)`，API26 能力必须双层守卫，API12 设备走原来的
+  半透明填充 + 模糊降级方案，不允许直接调用不存在的方法/枚举。
+
+### 13.2 材质体系落地
+
+- 应用级开关：`entry/src/main/module.json5` 增加
+  `metadata: [{ "name": "ohos.arkui.UIMaterial.state", "value": "enable" }]`。
+  已解包 HAP 的 `module.json` 确认该元数据进入产物。它让 Toggle / Slider / Select / 菜单 / Toast
+  等系统控件在 API26 上默认接入系统材质。
+- 新增 `ets/common/Glass.ets`：
+  - `GlassLevel` 五档厚度（0=ULTRA_THIN … 4=ULTRA_THICK）；
+  - `immersiveSupported()`：`sdkApiVersion >= 26` + `uiMaterial.isImmersiveMaterialSupported()`；
+  - `systemMaterial(level)`：按档位创建并缓存 `ImmersiveMaterial`，`materialColor` 透明、
+    `applyShadow=false`（阴影交给组件自身）；
+  - `ToggleGlassModifier` / `SliderGlassModifier`：把 `systemMaterial` 收进 `AttributeModifier` 的
+    `if (sdkApiVersion >= 26) { if (apiAvailable('26.0.0')) { ... } }` 双层守卫。
+    **关键**：属性类新 API 不能挂在组件链上，否则 API12 设备构建组件时就会因方法不存在崩溃；
+    `apiAvailable` 自身也是 API26，必须被外层 `sdkApiVersion` 包住；枚举值只在守卫内访问。
+- `ets/common/Theme.ets` 新增 token：`glassFill` / `glassFillStrong`（薄厚两档半透明填充）、
+  `rimLight`（上沿镜面高光）、`glowBrand` / `glowCool`（页面环境光）、`glassShadow`（柔和投影）。
+  深浅两套分别调过透明度，正文文字对比度不变；播放页 `ON_IMAGE.chipBg` 从 55% → 48%，描边 12% → 18%。
+
+### 13.3 组件与页面改造
+
+- `components/Ui.ets`：`SurfaceCard` 改为「半透明填充 + 薄模糊 + 0.5vp 顶边高光 + 柔和投影」的玻璃卡；
+  `Pill`、`IconButton(glass/soft)`、`InfoBanner`、图标底板统一半透明与细描边；
+  `ToggleRow` / `SliderRow` 通过 `TOGGLE_GLASS` / `SLIDER_GLASS`  modifier 接入 API26 系统材质。
+- `components/ControlPanel.ets`：播放页浮层填充改为 `glassFillStrong`，Tab 底槽与选中片做成玻璃分段控件，
+  分辨率半模态用 REGULAR 模糊 + 高光描边，根容器加 0.5vp 顶边高光；不改任何命令与轮询逻辑。
+- `pages/ModeSelect.ets`：启动页身份卡 / 页脚按钮 / 弹层玻璃化，背景叠两团大半径静态柔光
+  （避免早期小光斑的方形接缝），品牌图标加高光描边，记住选择开关接入系统材质。
+- `pages/Server.ets`：头部卡从**不透明渐变**改为薄玻璃 + 环境光透色；输入、按钮、三个半模态改玻璃；
+  页面底层加静态柔光。
+- `pages/Connect.ets`：地址卡等沿用 `SurfaceCard` 玻璃卡，底部固定操作条改厚玻璃 + 高光顶边，
+  记住地址开关接入系统材质；页面底层加静态柔光。
+
+### 13.4 验证与遗留
+
+- 编译：`build_glass_guard.log` → **BUILD SUCCESSFUL**（21.8s）。
+  告警 **126 → 107**：新增 19 条 API26 兼容告警全部消除（枚举 15 条 + `systemMaterial` 4 条）；
+  剩余 107 条是改造前就有的「Function may throw」/设备能力提示，非本次引入。
+- 产物校验：HAP 内 `module.json` 含 `ohos.arkui.UIMaterial.state = enable`。
+- **真机视觉验证未完成**：本次执行时 `192.168.43.94` 不可达（PC 在 192.168.43.202，
+  ping 返回 Destination host unreachable），COM3~COM6 也无在线设备；未装机截图。
+  待设备重新上线后需验证：启动页 / 推流端 / 连接页玻璃层次、深浅色切换、
+  播放页横竖屏浮层与 Toggle/Slider 按压形变，并抓 hilog 确认无 `Material inactive: out of scope`。
+- WebRTC 与所有流/控制端点未改动。

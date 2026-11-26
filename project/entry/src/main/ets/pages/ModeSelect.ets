@@ -8,6 +8,7 @@ import { preferences } from '@kit.ArkData';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { promptAction } from '@kit.ArkUI';
 import { AppTheme, themeOf, ThemeStore, SP, RD, FS, MOTION } from '../common/Theme';
+import { GlassLevel, blurStyle, TOGGLE_GLASS } from '../common/Glass';
 import { AppIcon } from '../components/Icon';
 import { SurfaceCard, Pill, PrimaryButton, IconButton, DragHandle, Tone, toneColor, toneBg } from '../components/Ui';
 import { readInsets, currentWindow, Insets } from '../common/Insets';
@@ -86,6 +87,7 @@ struct ModeSelect {
       .width(56).height(56)
       .borderRadius(RD.TILE)
       .backgroundColor(toneBg(this.t(), tone))
+      .border({ width: 0.5, color: this.t().hairline })
 
       Column({ space: 5 }) {
         Text(title)
@@ -106,10 +108,11 @@ struct ModeSelect {
     }
     .width('100%')
     .padding(SP.L)
-    .backgroundColor(this.t().card)
+    .backgroundColor(this.t().glassFill)
+    .backgroundBlurStyle(blurStyle(GlassLevel.THIN))
     .borderRadius(RD.CARD)
-    .border({ width: 0.5, color: this.t().border })
-    .shadow({ radius: 12, color: this.t().shadow, offsetX: 0, offsetY: 3 })
+    .border({ width: 0.5, color: this.t().hairline })
+    .shadow({ radius: 18, color: this.t().glassShadow, offsetX: 0, offsetY: 6 })
     .stateStyles({
       pressed: {
         .scale({ x: 0.985, y: 0.985 })
@@ -134,7 +137,7 @@ struct ModeSelect {
     .layoutWeight(1)
     .height(44)
     .justifyContent(FlexAlign.Center)
-    .backgroundColor(this.t().card)
+    .backgroundColor(this.t().glassFill)
     .borderRadius(RD.CTRL)
     .border({ width: 0.5, color: this.t().hairline })
     .stateStyles({
@@ -235,10 +238,11 @@ struct ModeSelect {
     }
     .width('100%')
     .padding(SP.XL)
-    .backgroundColor(this.t().card)
+    .backgroundColor(this.t().glassFillStrong)
+    .backgroundBlurStyle(blurStyle(GlassLevel.REGULAR))
     .borderRadius(RD.SHEET)
-    .border({ width: 0.5, color: this.t().border })
-    .shadow({ radius: 28, color: this.t().shadow, offsetX: 0, offsetY: 12 })
+    .border({ width: 0.5, color: this.t().rimLight })
+    .shadow({ radius: 28, color: this.t().glassShadow, offsetX: 0, offsetY: 12 })
   }
 
   @Builder
@@ -276,8 +280,8 @@ struct ModeSelect {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      /* 背景：竖向柔和渐变（顶淡蓝 → 中近白 → 底浅灰）。
-         早期用两团 blur 圆做光斑，边缘在 3x 屏上会出现可辨的直角接缝，改成渐变更干净。 */
+      /* 背景：竖向柔和渐变（顶冷蓝 → 中近白 → 底浅灰），
+         下面再叠两团大半径柔光，给玻璃卡提供可折射的环境色。 */
       Column()
         .width('100%').height('100%')
         .linearGradient({
@@ -286,6 +290,23 @@ struct ModeSelect {
             ? [[this.t().bgGradTop, 0], [this.t().bgGradMid, 0.55], [this.t().bgGradBottom, 1]]
             : [[this.t().bgGradTop, 0], [this.t().bgGradMid, 0.5], [this.t().bgGradBottom, 1]]
         })
+
+      /* 液态玻璃需要「可折射的底色」：两团静态柔光垫在内容下方。
+         半径够大 + 70vp 模糊，避免早期小圆光斑在 3x 屏露出方形接缝。 */
+      Row()
+        .width(320).height(320)
+        .borderRadius(RD.FULL)
+        .backgroundColor(this.t().glowBrand)
+        .blur(70)
+        .position({ x: -100, y: 30 })
+        .hitTestBehavior(HitTestMode.None)
+      Row()
+        .width(300).height(300)
+        .borderRadius(RD.FULL)
+        .backgroundColor(this.t().glowCool)
+        .blur(70)
+        .position({ x: '62%', y: '42%' })
+        .hitTestBehavior(HitTestMode.None)
 
       /* 内容 */
       Column() {
@@ -315,6 +336,7 @@ struct ModeSelect {
                 angle: 145,
                 colors: [[this.t().brand, 0], [this.t().brandGradientEnd, 1]]
               })
+              .border({ width: 0.5, color: this.t().rimLight })
               .shadow({ radius: 20, color: this.t().brandLine, offsetX: 0, offsetY: 8 })
 
               Text('CamStream')
@@ -360,6 +382,7 @@ struct ModeSelect {
 
                 Toggle({ type: ToggleType.Switch, isOn: this.remember })
                   .selectedColor(this.t().brand)
+                  .attributeModifier(TOGGLE_GLASS)
                   .onChange((v: boolean) => {
                     this.remember = v;
                     try {

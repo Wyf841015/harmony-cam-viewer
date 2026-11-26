@@ -288,3 +288,11 @@
 ### 9.4 阶段 4 结论
 ✅ deprecated 57→0、napi 校验 3→0，真机回归全通过，7400201 日志噪音顺带消除。
 **API 26 升级四阶段（0/1/2/3/4）全部完成，编译与真机双重验证成立。**
+
+### 9.5 API26 能力落地：液态玻璃 UI（2026-11-26）
+
+- 升级完成后首次实际消费 API26 新能力：应用级 `ohos.arkui.UIMaterial.state = enable` +
+  组件级 `uiMaterial.ImmersiveMaterial`，实现 HarmonyOS 7 沉浸光感。
+- 兼容做法固化为范式：`sdkApiVersion >= 26` 外层运行时守卫 + `apiAvailable('26.0.0')` 字面量内层编译守卫；
+  `systemMaterial` 放进 `AttributeModifier`，枚举只在守卫内访问。详见 `project/DELIVERY.md` §13。
+- 编译告警 126→107（新增 API26 兼容告警 19 条全部消除）。真机视觉回归待设备上线补做。

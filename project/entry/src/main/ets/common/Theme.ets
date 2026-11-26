@@ -8,7 +8,8 @@
  * - 圆角：8（小控件）/ 12（按钮输入）/ 16（卡片）/ 24（弹层）/ 999（胶囊）
  * - 色彩：品牌蓝 #0A59F7 只用于主操作与选中态；成功/警示/危险各自「实色 + 淡底」
  * - 深色：页面底纯黑 #000000（OLED 省电、符合深色规范），卡片抬到 #1C1C1E
- * - 材质：层级靠明度差 + 轻描边 + 低透明阴影，不堆重投影
+ * - 材质：液态玻璃靠「半透明填充 + 细高光描边 + 柔和投影」，API26 系统控件再叠系统材质；
+ *   层级靠明度差，不在同一子树堆多层模糊（功耗）
  * - 触控：热区不小于 44vp（规范下限 40vp，推荐 46vp）
  */
 import { preferences } from '@kit.ArkData';
@@ -58,6 +59,16 @@ export interface AppTheme {
   scrim: string;
   glass: string;
   glassStrong: string;
+  /** 液态玻璃：卡片半透明填充（薄 / 厚两档），与背景模糊叠加出通透层次 */
+  glassFill: string;
+  glassFillStrong: string;
+  /** 玻璃上沿镜面高光（0.5vp 细线渐变用） */
+  rimLight: string;
+  /** 背景环境光斑：品牌蓝与冷青，只在页面底层出现，不参与控件填充 */
+  glowBrand: string;
+  glowCool: string;
+  /** 玻璃层阴影：比普通卡片更柔、更沉，避免玻璃看起来像贴纸 */
+  glassShadow: string;
   /** 分段控件底槽 */
   fillChip: string;
   /** 阴影颜色 */
@@ -107,15 +118,21 @@ export const LIGHT_THEME: AppTheme = {
   scrim: 'rgba(0,0,0,0.40)',
   glass: 'rgba(255,255,255,0.72)',
   glassStrong: 'rgba(255,255,255,0.92)',
+  glassFill: 'rgba(255,255,255,0.66)',
+  glassFillStrong: 'rgba(255,255,255,0.86)',
+  rimLight: 'rgba(255,255,255,0.92)',
+  glowBrand: 'rgba(10,89,247,0.13)',
+  glowCool: 'rgba(64,186,255,0.12)',
+  glassShadow: 'rgba(24,48,96,0.14)',
   fillChip: 'rgba(0,0,0,0.04)',
   shadow: 'rgba(0,0,0,0.08)',
   track: 'rgba(0,0,0,0.10)',
   stage: '#000000',
-  /* 页面背景渐变：浅色以 bg 为基调往上提一点亮，往下沉一点白；
-     深色以纯黑为中段（OLED），顶微亮、底微灰。 */
-  bgGradTop: '#E4EAF4',
-  bgGradMid: '#F1F3F5',
-  bgGradBottom: '#F7F9FC'
+  /* 页面背景渐变：浅色以冷调蓝白为顶、近白为底，给玻璃层留出可折射的底色；
+     深色以纯黑为中段（OLED），顶微蓝、底微灰。 */
+  bgGradTop: '#E3ECFB',
+  bgGradMid: '#F0F4F9',
+  bgGradBottom: '#F8FAFE'
 };
 
 export const DARK_THEME: AppTheme = {
@@ -152,13 +169,19 @@ export const DARK_THEME: AppTheme = {
   scrim: 'rgba(0,0,0,0.62)',
   glass: 'rgba(28,28,30,0.72)',
   glassStrong: 'rgba(28,28,30,0.92)',
+  glassFill: 'rgba(34,38,48,0.62)',
+  glassFillStrong: 'rgba(26,29,37,0.86)',
+  rimLight: 'rgba(255,255,255,0.26)',
+  glowBrand: 'rgba(77,141,255,0.16)',
+  glowCool: 'rgba(80,190,220,0.10)',
+  glassShadow: 'rgba(0,0,0,0.58)',
   fillChip: 'rgba(255,255,255,0.06)',
   shadow: 'rgba(0,0,0,0.50)',
   track: 'rgba(255,255,255,0.14)',
   stage: '#000000',
-  bgGradTop: '#101012',
+  bgGradTop: '#0E1420',
   bgGradMid: '#000000',
-  bgGradBottom: '#0A0A0C'
+  bgGradBottom: '#080B12'
 };
 
 /**
@@ -211,9 +234,9 @@ export interface OnImagePalette {
 
 export const ON_IMAGE: OnImagePalette = {
   /** 玻璃条/胶囊底 */
-  chipBg: 'rgba(20,24,30,0.55)',
-  /** 描边 */
-  hairline: 'rgba(255,255,255,0.12)',
+  chipBg: 'rgba(18,22,30,0.48)',
+  /** 描边：玻璃上沿高光要看得见，提到 18% */
+  hairline: 'rgba(255,255,255,0.18)',
   /** 主文字 */
   text: '#FFFFFF',
   /** 次文字 */
