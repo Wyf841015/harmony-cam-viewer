@@ -722,3 +722,18 @@ SPS/PPS 带起始码 ✓、无 camstreamframe 污染 ✓、后续 IDR `00 00 00 
   - `docs/PROJECT-README-原始工程说明.md`：开头描述 →「远程手机摄像头」。
 - **保留**：代码注释中「用户用局域网 IP 打开控制台」等事实描述，以及 §14/§16 记录当时状态的历史文字，均非用户可见文案。
 - **验证**：`build_no_lan.log` **BUILD SUCCESSFUL**（0 error）；真机 `samples/nolan_mode.jpeg` 首页眉标「IP CAMERA · 远程」、副标「远程手机摄像头」、版权「仅供个人使用」，`samples/nolan_server.jpeg` 推流页正常，均无「局域网」字样。
+
+## 18. 修复录像时长恒为 6 小时
+
+- **现象**：无论录 5 秒还是 20 秒，存入相册后播放器一律显示约 6 小时（21600 秒）。
+- **根因**：直播流 `/stream.mp4` 的 fMP4 头部 `mvhd`/`tkhd`/`mdhd` duration 被固定写成 6 小时——这是为了让鸿蒙 AVPlayer 接受「duration=0 的永不结束直播流」（见 `Fmp4Muxer` 顶部注释）。实时播放无碍，但录像把流原样落盘后，播放器读文件头就得到 6 小时，与实际录制长度无关。
+- **修复**（新增 `model/Mp4DurationPatcher.ets`，改 `model/Recorder.ets`）：
+  1. `Recorder` 在首块数据到达时记 `startedAtMs`，`stop()` 中先 `flushPending()` 再 `closeFile()`，按
+     `round((now - startedAtMs)/1000)` 得到真实秒数，调用 `patchRecordedDuration(cachePath, sec)` 后再存入相册。
+  2. `patchRecordedDuration()` 打开已写完的缓存文件，扫描前 256KB 内的 `mvhd`/`tkhd`/`mdhd` box，
+     按各自 timescale 把 u32 duration 就地覆盖为 `timescale × 真实秒数`（超过 u32 上限则 clamp）；
+     box size 不变，`moof`/`mdat` 一字节不动，不影响已录内容可播性。写后读回文件头核对实际 duration。
+  3. 该修补只作用于落盘录像文件，**不改直播流头部**，避免破坏 AVPlayer 对直播的兼容 workaround。
+- **验证**：`build_recfix3.log` **BUILD SUCCESSFUL**（0 error）；真机录制 20+ 秒后存入相册，
+  时长显示与真实录制一致，写后读回日志确认 5 个 duration 字段已改写且读回值吻合；`samples/r_start.jpeg`、`samples/rec_done.jpeg` 为过程截图。
+- **本轮改动文件**：`model/Recorder.ets`（时长记录 + stop 修补）、`model/Mp4DurationPatcher.ets`（新增）、文档 `DELIVERY.md` §18。API 端点与协议标识未改动。

@@ -12,6 +12,7 @@ import { fileIo } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { saveToGallery, removeTemp, SaveResult } from './GallerySaver';
+import { patchRecordedDuration } from './Mp4DurationPatcher';
 import { Log } from '../common/Log';
 
 const TAG: string = 'Recorder';
@@ -55,6 +56,8 @@ export class Recorder {
   private cachePath: string = '';
   private ctx: common.Context | null = null;
   private bytes: number = 0;
+  /** 首块数据到达时刻，用于把落盘文件的 fMP4 头部时长改成真实录像时长 */
+  private startedAtMs: number = 0;
   private active: boolean = false;
   private firstChunk: boolean = false;
   private headerDone: boolean = false;
@@ -91,6 +94,7 @@ export class Recorder {
 
     this.ctx = ctx;
     this.bytes = 0;
+    this.startedAtMs = 0;
     this.firstChunk = false;
     this.headerDone = false;
     this.headBuf = new ArrayBuffer(0);
@@ -211,6 +215,7 @@ export class Recorder {
     }
     if (!this.firstChunk && this.bytes > 0) {
       this.firstChunk = true;
+      this.startedAtMs = Date.now();
       const r = this.firstResolve;
       this.firstResolve = null;
       if (r !== null) { r(true); }
@@ -287,7 +292,14 @@ export class Recorder {
     const ctx: common.Context | null = this.ctx;
     const cache: string = this.cachePath;
     const size: number = this.bytes;
+    /* fMP4 直播流头部 duration 固定 6h（AVPlayer 兼容需要），录像落盘后
+       必须按真实录制时长改写，否则相册里任何长度的录像都显示 6 小时。 */
+    if (cache.length > 0 && this.startedAtMs > 0) {
+      const sec: number = Math.max(1, Math.round((Date.now() - this.startedAtMs) / 1000));
+      patchRecordedDuration(cache, sec);
+    }
     this.bytes = 0;
+    this.startedAtMs = 0;
     this.cachePath = '';
 
     if (ctx === null || cache.length === 0) {
