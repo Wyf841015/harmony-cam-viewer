@@ -1,4 +1,4 @@
-set(CMAKE_CXX_COMPILER "D:/HarmonyOS/command-line-tools/sdk/default/openharmony/native/llvm/bin/clang++.exe")
+set(CMAKE_CXX_COMPILER "D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/native/llvm/bin/clang++.exe")
 set(CMAKE_CXX_COMPILER_ARG1 "")
 set(CMAKE_CXX_COMPILER_ID "Clang")
 set(CMAKE_CXX_COMPILER_VERSION "15.0.4")
@@ -22,11 +22,11 @@ set(CMAKE_CXX_SIMULATE_VERSION "")
 
 
 
-set(CMAKE_AR "D:/HarmonyOS/command-line-tools/sdk/default/openharmony/native/llvm/bin/llvm-ar.exe")
-set(CMAKE_CXX_COMPILER_AR "D:/HarmonyOS/command-line-tools/sdk/default/openharmony/native/llvm/bin/llvm-ar.exe")
-set(CMAKE_RANLIB "D:/HarmonyOS/command-line-tools/sdk/default/openharmony/native/llvm/bin/llvm-ranlib.exe")
-set(CMAKE_CXX_COMPILER_RANLIB "D:/HarmonyOS/command-line-tools/sdk/default/openharmony/native/llvm/bin/llvm-ranlib.exe")
-set(CMAKE_LINKER "D:/HarmonyOS/command-line-tools/sdk/default/openharmony/native/llvm/bin/ld.lld.exe")
+set(CMAKE_AR "D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/native/llvm/bin/llvm-ar.exe")
+set(CMAKE_CXX_COMPILER_AR "D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/native/llvm/bin/llvm-ar.exe")
+set(CMAKE_RANLIB "D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/native/llvm/bin/llvm-ranlib.exe")
+set(CMAKE_CXX_COMPILER_RANLIB "D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/native/llvm/bin/llvm-ranlib.exe")
+set(CMAKE_LINKER "D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/native/llvm/bin/ld.lld.exe")
 set(CMAKE_MT "")
 set(CMAKE_TAPI "CMAKE_TAPI-NOTFOUND")
 set(CMAKE_COMPILER_IS_GNUCXX )
@@ -79,7 +79,7 @@ endif()
 
 
 
-set(CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES "D:/HarmonyOS/command-line-tools/sdk/default/openharmony/native/llvm/include/libcxx-ohos/include/c++/v1;D:/HarmonyOS/command-line-tools/sdk/default/openharmony/native/llvm/lib/clang/15.0.4/include;D:/HarmonyOS/command-line-tools/sdk/default/openharmony/native/sysroot/usr/include/aarch64-linux-ohos;D:/HarmonyOS/command-line-tools/sdk/default/openharmony/native/sysroot/usr/include")
+set(CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES "D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/native/llvm/include/libcxx-ohos/include/c++/v1;D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/native/llvm/lib/clang/15.0.4/include;D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/native/sysroot/usr/include/aarch64-linux-ohos;D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/native/sysroot/usr/include")
 set(CMAKE_CXX_IMPLICIT_LINK_LIBRARIES "unwind;c++;c++abi;unwind;m;-l:libunwind.a;c;-l:libunwind.a")
-set(CMAKE_CXX_IMPLICIT_LINK_DIRECTORIES "D:/HarmonyOS/command-line-tools/sdk/default/openharmony/native/llvm/lib/clang/15.0.4/lib/aarch64-linux-ohos;D:/HarmonyOS/command-line-tools/sdk/default/openharmony/native/sysroot/usr/lib;D:/HarmonyOS/command-line-tools/sdk/default/openharmony/native/llvm/lib/aarch64-linux-ohos;D:/HarmonyOS/command-line-tools/sdk/default/openharmony/native/sysroot/usr/lib/aarch64-linux-ohos")
+set(CMAKE_CXX_IMPLICIT_LINK_DIRECTORIES "D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/native/llvm/lib/clang/15.0.4/lib/aarch64-linux-ohos;D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/native/sysroot/usr/lib;D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/native/llvm/lib/aarch64-linux-ohos;D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/native/sysroot/usr/lib/aarch64-linux-ohos")
 set(CMAKE_CXX_IMPLICIT_LINK_FRAMEWORK_DIRECTORIES "")

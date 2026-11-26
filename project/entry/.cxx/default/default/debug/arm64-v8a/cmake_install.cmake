@@ -39,7 +39,7 @@ endif()
 
 # Set default install directory permissions.
 if(NOT DEFINED CMAKE_OBJDUMP)
-  set(CMAKE_OBJDUMP "D:/HarmonyOS/command-line-tools/sdk/default/openharmony/native/llvm/bin/llvm-objdump.exe")
+  set(CMAKE_OBJDUMP "D:/HarmonyOS/DevEcoStudio/sdk/default/openharmony/native/llvm/bin/llvm-objdump.exe")
 endif()
 
 if(CMAKE_INSTALL_COMPONENT)

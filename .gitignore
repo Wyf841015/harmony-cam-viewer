@@ -2,6 +2,7 @@
 project/**/build/
 project/**/oh_modules/
 project/.cxx/
+project/**/.cxx/
 project/node_modules/
 project/**/.preview/
 project/**/.codelinter/

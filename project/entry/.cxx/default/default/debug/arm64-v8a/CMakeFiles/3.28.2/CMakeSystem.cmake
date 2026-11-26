@@ -3,7 +3,7 @@ set(CMAKE_HOST_SYSTEM_NAME "Windows")
 set(CMAKE_HOST_SYSTEM_VERSION "10.0.26300")
 set(CMAKE_HOST_SYSTEM_PROCESSOR "AMD64")
 
-include("D:/HarmonyOS/command-line-tools/sdk/default/hms/native/build/cmake/hmos.toolchain.cmake")
+include("D:/HarmonyOS/DevEcoStudio/sdk/default/hms/native/build/cmake/hmos.toolchain.cmake")
 
 set(CMAKE_SYSTEM "OHOS-1")
 set(CMAKE_SYSTEM_NAME "OHOS")
