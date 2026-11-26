@@ -456,12 +456,14 @@ export struct ChoiceRow {
       Row({ space: SP.M }) {
         Stack() {
           if (this.selected) {
-            Circle().width(22).height(22).fill(toneColor(themeOf(this.dark), this.tone))
+            Row().width(22).height(22).borderRadius(11)
+              .backgroundColor(toneColor(themeOf(this.dark), this.tone))
             AppIcon({ name: 'check', px: 14, color: onTone(themeOf(this.dark), this.tone) })
           } else {
-            Circle().width(22).height(22)
-              .fill(Color.Transparent)
-              .stroke(themeOf(this.dark).text3).strokeWidth(1.5)
+            // 用 Row+border 替代 Circle.fill/stroke：后者是 SDK 26+ API，
+            // compatible=12 的老设备不渲染；border/backgroundColor 全版本支持。
+            Row().width(22).height(22).borderRadius(11)
+              .border({ width: 1.5, color: themeOf(this.dark).text3 })
           }
         }
         .width(22).height(22)

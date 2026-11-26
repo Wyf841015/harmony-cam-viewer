@@ -170,3 +170,41 @@
 ### 6.5 阶段 0 结论
 ✅ 环境就绪、基线可回退、API 26 工具链编译验证通过。**可进入阶段 2（扫描 + 行为变更适配）**；
 阶段 1（最小改动编译）事实上已在探测中达成，仅剩"是否显式写 targetSdkVersion"的决策。
+
+---
+
+## 7. 阶段 1 + 阶段 2 执行记录（2026-11-26 完成）
+
+### 7.1 阶段 1：显式配置 targetSdkVersion
+- `build-profile.json5` 在 `compatibleSdkVersion: "5.0.0(12)"` 后新增 `"targetSdkVersion": "26.0.0"`。
+- **写法依据**（本地 hvigor schema `hvigor-ohos-plugin.json` 权威规则）：HarmonyOS 配置中 API 10–25 的
+  `compatibleSdkVersion/targetSdkVersion` 用 `"5.0.0(12)"` 格式；**API 26+ 必须用 `"26.0.0"` 格式**。
+  两者格式不同是合法的（compatible 保持旧格式继续兼容老设备，target 用新格式）。
+- 验证：`build_target26.log` → `BUILD SUCCESSFUL`（19.5s），hvigor「未显式配置 target」警告从 1 条降为 **0 条**；
+  产出 HAP `module.json`：`compileSdkVersion=26.0.0.105`、`targetAPIVersion=260000026`（target=26）、
+  `minAPIVersion=50000012`（compatible=12 保持）。
+
+### 7.2 阶段 2：API 26 新引入告警适配
+- 对比 `build_h264fix2.log`（API 22 工具链）与 `build_api26_probe.log`（API 26 工具链）：
+  确认两类告警是 **API 26 工具链新引入**（API 22 日志为 0 条）。
+- **A. `fill`/`stroke` 兼容隐患（7 处，已修）**：ArkUI `Circle().fill()/.stroke()` 是 SDK 26+ 属性，
+  compatible=12 老设备不渲染（不崩溃）。全部等价替换为全版本支持的
+  `Row().width().height().borderRadius().backgroundColor()`（实心点）或 `.border()`（空心描边点）：
+  - `components/Ui.ets:459/463/464`（选中圆点，实心→背景色，空心→border）
+  - `pages/Server.ets:898/914`（未推流红点 / 推流中绿点）
+  - `pages/Connect.ets:420`（设备列表分隔点）
+  - `pages/Watch.ets:1026`（状态胶囊圆点）
+  - 视觉等价：圆点直径不变，borderRadius=半径，颜色不变。
+- **B. napi `.so` 校验预告（3 处，记录不阻塞）**：`NativeEncoder.ets:2`/`AudioSvc.ets:11`/`NativePlayer.ets:7`
+  WARN「module not verified ... verification will be enabled in later SDK version」——
+  这是**未来 SDK 的预告性警告**，当前 SDK 26 不强制校验。两个 native `.so`（camstream_player/encoder）
+  缺配套 `.d.ts` 声明。属阶段 4 清理项（补 .d.ts 或忽略），不影响本次升级编译与运行。
+- **C. 其余告警（历史遗留，阶段 4 清理）**：`getContext`/`showToast`/`px2vp` 等 deprecated、
+  「Function may throw exceptions」「system capacity not supported on all devices」「unavailable to 2in1」——
+  API 22 编译时即存在，与本次升级无关，不在阶段 2 范围。
+- 验证：`build_fillfix.log` → `BUILD SUCCESSFUL`（20.7s），`fill/stroke` 告警 **7→0**、target 告警 **0**。
+
+### 7.3 阶段 1+2 结论
+✅ 显式 target=26 已配置并验证；API 26 新引入的兼容告警全部处理。
+剩余工作为**阶段 3 真机回归**（API 26 真机验证出画/出声/WebRTC/hmp4）与阶段 4 收尾（deprecated 清理 + .d.ts）。
+本次仍**未做 API 26 真机验证**（当前真机系统版本需确认是否 ≥ API 26，否则只能覆盖到编译层）。

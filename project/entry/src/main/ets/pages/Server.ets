@@ -895,7 +895,7 @@ struct Server {
         Row({ space: SP.S }) {
           if (!this.running) {
             Row({ space: 5 }) {
-              Circle().width(6).height(6).fill(ON_IMAGE.danger)
+              Row().width(6).height(6).borderRadius(3).backgroundColor(ON_IMAGE.danger)
               Text('未推流').fontSize(FS.MICRO).fontColor(ON_IMAGE.danger)
             }
             .padding({ left: 9, right: 9, top: 5, bottom: 5 })
@@ -911,7 +911,7 @@ struct Server {
             .borderRadius(RD.CHIP)
           } else {
             Row({ space: 5 }) {
-              Circle().width(6).height(6).fill(ON_IMAGE.success)
+              Row().width(6).height(6).borderRadius(3).backgroundColor(ON_IMAGE.success)
               Text('推流中').fontSize(FS.MICRO).fontColor(ON_IMAGE.success)
             }
             .padding({ left: 9, right: 9, top: 5, bottom: 5 })

@@ -1023,7 +1023,7 @@ struct Watch {
   @Builder
   statusChip() {
     Row({ space: SP.S }) {
-      Circle().width(7).height(7).fill(this.statusColor())
+      Row().width(7).height(7).borderRadius(3.5).backgroundColor(this.statusColor())
       Column({ space: 1 }) {
         Text(this.labelText.length > 0 ? this.labelText : '正在连接…')
           .fontSize(FS.CAP).fontWeight(FontWeight.Medium).fontColor(ON_IMAGE.text)

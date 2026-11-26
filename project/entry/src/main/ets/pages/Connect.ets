@@ -417,7 +417,7 @@ struct Connect {
                       .fontSize(FS.MICRO).fontColor(this.t().text3)
                       .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
                       .constraintSize({ maxWidth: '54%' })
-                    Circle().width(3).height(3).fill(this.t().text3)
+                    Row().width(3).height(3).borderRadius(1.5).backgroundColor(this.t().text3)
                     Text(d.pwdDecryptFailed ? '密码失效·请重输'
                       : (d.pwd.length > 0 ? '已保存密码' : '未保存密码'))
                       .fontSize(FS.MICRO)
