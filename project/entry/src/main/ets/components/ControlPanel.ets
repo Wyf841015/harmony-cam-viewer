@@ -404,7 +404,7 @@ export struct ControlPanel {
     .backgroundColor(this.t().fill)
     .borderRadius(RD.CTRL)
     .margin({ bottom: 6 })
-    .onClick(() => { copyText(a.url, '已复制 ' + a.label); })
+    .onClick(() => { copyText(a.url, '已复制 ' + a.label, this.getUIContext()); })
   }
 
   @Builder
@@ -430,7 +430,7 @@ export struct ControlPanel {
         .borderRadius(RD.CTRL)
         .onClick(() => {
           const base: string = this.api !== null ? this.api.getBase() : '';
-          if (base.length > 0) { copyText(base, '已复制当前连接地址'); }
+          if (base.length > 0) { copyText(base, '已复制当前连接地址', this.getUIContext()); }
         })
 
         Text('对方设备的流地址（点击复制）')

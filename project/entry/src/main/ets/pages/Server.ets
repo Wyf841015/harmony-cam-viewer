@@ -149,7 +149,7 @@ struct Server {
   private avoidCb: (() => void) | null = null;
 
   aboutToAppear(): void {
-    const ctx = getContext(this) as common.UIAbilityContext;
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
     ThemeStore.init(ctx);
     currentWindow(ctx).then((win: window.Window | null) => {
       if (win === null) { return; }
@@ -269,7 +269,7 @@ struct Server {
       },
       setAudio: (on: boolean): boolean => {
         if (!this.running) { this.micOn = on; return true; }
-        const ctx = getContext(this) as common.UIAbilityContext;
+        const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
         if (on) {
           this.audio.start(ctx).then((ok: boolean) => {
             if (ok) {
@@ -305,7 +305,7 @@ struct Server {
         this.pwd = pwd;
         this.server.configure(pwd);
         this.rtsp.configure(pwd);
-        const ctx = getContext(this) as common.UIAbilityContext;
+        const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
         SecretStore.save(ctx, 'pwd', pwd).catch(() => {});
         return true;
       },
@@ -528,7 +528,7 @@ struct Server {
     /* 推流栈逆序释放，避免离开页面后 8080/8554 仍在监听 */
     if (this.idleTimer >= 0) { clearInterval(this.idleTimer); this.idleTimer = -1; }
     if (this.connTimer >= 0) { clearInterval(this.connTimer); this.connTimer = -1; }
-    this.unregisterMdns(getContext(this) as common.UIAbilityContext);
+    this.unregisterMdns(this.getUIContext().getHostContext() as common.UIAbilityContext);
     this.server.setRunning(false);
     this.server.stop();
     this.rtsp.stop();
@@ -554,7 +554,7 @@ struct Server {
   }
 
   private refreshSizes(): void {
-    const ctx = getContext(this) as common.UIAbilityContext;
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
     const list: ProfileItem[] = this.cam.supportedSizes(ctx, this.lens);
     const out: SizeItem[] = [];
     for (const p of list) {
@@ -631,7 +631,7 @@ struct Server {
 
   /* ───────── 相机 ───────── */
   private async requestCamera(): Promise<boolean> {
-    const ctx = getContext(this) as common.UIAbilityContext;
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
     try {
       const perm: Permissions = 'ohos.permission.CAMERA';
       const at = abilityAccessCtrl.createAtManager();
@@ -662,7 +662,7 @@ struct Server {
       this.toast('预览尚未就绪，请稍后再试');
       return;
     }
-    const ctx = getContext(this) as common.UIAbilityContext;
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
 
     /* 1) 先启动 H.264 编码器，拿到它的输入 surfaceId（必须早于相机 open） */
     const fps: number = this.fpsLimit > 0 ? this.fpsLimit : 30;
@@ -753,7 +753,7 @@ struct Server {
     /* 逆序释放：先停所有对外通道让观看者收到断开，再停编码器、麦克风、相机 */
     if (this.idleTimer >= 0) { clearInterval(this.idleTimer); this.idleTimer = -1; }
     if (this.connTimer >= 0) { clearInterval(this.connTimer); this.connTimer = -1; }
-    this.unregisterMdns(getContext(this) as common.UIAbilityContext);
+    this.unregisterMdns(this.getUIContext().getHostContext() as common.UIAbilityContext);
     this.idleSinceMs = 0;
     if (this.encodingPausedForIdle) {
       this.cam.setEncodingEnabled(true);
@@ -799,7 +799,7 @@ struct Server {
   }
 
   private toast(msg: string): void {
-    promptAction.showToast({ message: msg, duration: 1800 });
+    this.getUIContext().getPromptAction().showToast({ message: msg, duration: 1800 });
   }
 
   private copy(text: string, label: string): void {
@@ -817,7 +817,7 @@ struct Server {
       this.pref?.flush();
     } catch (e) {
     }
-    router.replaceUrl({ url: 'pages/ModeSelect' }).catch(() => {});
+    this.getUIContext().getRouter().replaceUrl({ url: 'pages/ModeSelect' }).catch(() => {});
   }
 
   /* ───────── 头部 ───────── */
@@ -1117,7 +1117,7 @@ struct Server {
                 this.toast(on ? '麦克风已开启，下次启动推流生效' : '麦克风已关闭');
                 return;
               }
-              const ctx = getContext(this) as common.UIAbilityContext;
+              const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
               if (on) {
                 this.audio.start(ctx).then((ok: boolean) => {
                   if (!ok) { this.micOn = false; this.toast('麦克风启动失败'); return; }
@@ -1282,7 +1282,7 @@ struct Server {
               if (this.pwdInput.length < 4) { this.toast('密码至少 4 位'); return; }
               this.pwd = this.pwdInput;
               this.pwdInput = '';
-              const ctx = getContext(this) as common.UIAbilityContext;
+              const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
               SecretStore.save(ctx, 'pwd', this.pwd).catch(() => {});
               this.toast('密码已修改，网页端需用新密码重新登录');
             })
@@ -1292,7 +1292,7 @@ struct Server {
             .backgroundColor(this.t().warnSoft).borderRadius(RD.FULL)
             .onClick(() => {
               this.pwd = this.randomPwd();
-              const ctx = getContext(this) as common.UIAbilityContext;
+              const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
               SecretStore.save(ctx, 'pwd', this.pwd).catch(() => {});
               this.toast('新密码：' + this.pwd);
             })

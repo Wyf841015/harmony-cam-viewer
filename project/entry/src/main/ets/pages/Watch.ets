@@ -146,7 +146,7 @@ struct Watch {
 
   aboutToAppear(): void {
     this.setupWindow();
-    const params = router.getParams() as Record<string, Object>;
+    const params = this.getUIContext().getRouter().getParams() as Record<string, Object>;
     if (params !== undefined && params !== null) {
       this.base = String(params['base'] ?? '');
       this.cookie = String(params['cookie'] ?? '');
@@ -175,12 +175,12 @@ struct Watch {
       this.api.adopt(this.base, this.cookie);
       this.startPolling();
     }
-    window.getLastWindow(getContext(this)).then((w: window.Window) => {
+    window.getLastWindow(this.getUIContext().getHostContext() as common.UIAbilityContext).then((w: window.Window) => {
       w.setWindowKeepScreenOn(true).catch(() => {});
     }).catch(() => {});
     /* 流被中断时提示一次，已录制的部分仍然可以保存 */
     this.recorder.onAbort = (reason: string) => {
-      promptAction.showToast({ message: '录像中断：' + reason + '（点停止可保存已录部分）' });
+      this.getUIContext().getPromptAction().showToast({ message: '录像中断：' + reason + '（点停止可保存已录部分）' });
     };
     this.armBarTimer();
   }
@@ -198,12 +198,12 @@ struct Watch {
       return true;
     }
     if (this.fullscreen) {
-      window.getLastWindow(getContext(this)).then((win: window.Window) => {
+      window.getLastWindow(this.getUIContext().getHostContext() as common.UIAbilityContext).then((win: window.Window) => {
         if (this.lastLandscape) { this.autoFullscreenSuppressed = true; }
         this.applyFullscreen(win, false);
         this.setOrientation(win, window.Orientation.AUTO_ROTATION_RESTRICTED);
         setTimeout(() => { this.syncSurfaceSize(); }, 320);
-        promptAction.showToast({ message: '已退出全屏 · 再按一次返回' });
+        this.getUIContext().getPromptAction().showToast({ message: '已退出全屏 · 再按一次返回' });
       }).catch(() => {});
       return true;
     }
@@ -211,7 +211,7 @@ struct Watch {
   }
 
   aboutToDisappear(): void {
-    window.getLastWindow(getContext(this)).then((win: window.Window) => {
+    window.getLastWindow(this.getUIContext().getHostContext() as common.UIAbilityContext).then((win: window.Window) => {
       win.setWindowKeepScreenOn(false).catch(() => {});
       /* 离开播放页：恢复竖屏，并把系统栏还回去，免得影响其它页面 */
       win.setPreferredOrientation(window.Orientation.PORTRAIT).catch(() => {});
@@ -459,8 +459,8 @@ struct Watch {
     /* 统一用 px（surface 尺寸是 px）：显示区 vp × 密度，再留 20% 余量。
        已知视频原始分辨率时按同比例缩到不超过显示尺寸 —— 4K 流在竖屏
        全屏时不必占 3840×2160 的图形内存，等比缩小后由 GPU 拉伸即可。 */
-    const dispW: number = vp2px(box.w) * 1.2;
-    const dispH: number = vp2px(box.h) * 1.2;
+    const dispW: number = this.getUIContext().vp2px(box.w) * 1.2;
+    const dispH: number = this.getUIContext().vp2px(box.h) * 1.2;
     let w: number = dispW;
     let h: number = dispH;
     if (this.videoW > 0 && this.videoH > 0) {
@@ -469,7 +469,8 @@ struct Watch {
       h = this.videoH * k;
     }
     try {
-      this.xcController.setXComponentSurfaceSize({
+      // setXComponentSurfaceSize 自 API 12 起废弃，替代 setXComponentSurfaceRect（API 12+）
+      this.xcController.setXComponentSurfaceRect({
         surfaceWidth: Math.max(16, Math.round(w)),
         surfaceHeight: Math.max(16, Math.round(h))
       });
@@ -706,7 +707,7 @@ struct Watch {
   /* ── 窗口：常亮 + 横屏自动全屏 + 系统栏避让 ── */
   private setupWindow(): void {
     const self = this;
-    window.getLastWindow(getContext(this)).then((win: window.Window) => {
+    window.getLastWindow(this.getUIContext().getHostContext() as common.UIAbilityContext).then((win: window.Window) => {
       win.setWindowKeepScreenOn(true).catch(() => {});
       self.win = win;
       self.applyDarkBars(win);
@@ -768,8 +769,8 @@ struct Watch {
   private refreshStage(win: window.Window): void {
     try {
       const r = win.getWindowProperties().windowRect;
-      const sw: number = px2vp(r.width);
-      const sh: number = px2vp(r.height);
+      const sw: number = this.getUIContext().px2vp(r.width);
+      const sh: number = this.getUIContext().px2vp(r.height);
       if (sw > 0 && sh > 0) {
         this.stageW = sw;
         this.stageH = sh;
@@ -835,7 +836,7 @@ struct Watch {
    */
   private toggleFullscreen(): void {
     const next: boolean = !this.fullscreen;
-    window.getLastWindow(getContext(this)).then((win: window.Window) => {
+    window.getLastWindow(this.getUIContext().getHostContext() as common.UIAbilityContext).then((win: window.Window) => {
       if (next) {
         this.autoFullscreenSuppressed = false;
         this.applyFullscreen(win, true);
@@ -847,7 +848,7 @@ struct Watch {
       }
       setTimeout(() => { this.syncSurfaceSize(); }, 320);
     }).catch(() => {});
-    promptAction.showToast({ message: next ? '全屏 · 点画面唤出菜单' : '已退出全屏' });
+    this.getUIContext().getPromptAction().showToast({ message: next ? '全屏 · 点画面唤出菜单' : '已退出全屏' });
   }
 
   private armBarTimer(): void {
@@ -904,8 +905,8 @@ struct Watch {
   }
 
   private async takeSnapshot(): Promise<void> {
-    const r = await saveSnapshot(getContext(this) as common.UIAbilityContext, this.api);
-    promptAction.showToast({
+    const r = await saveSnapshot(this.getUIContext().getHostContext() as common.UIAbilityContext, this.api);
+    this.getUIContext().getPromptAction().showToast({
       message: r.ok ? '截图已保存到相册' : ('截图失败：' + r.reason)
     });
     this.armBarTimer();
@@ -916,12 +917,12 @@ struct Watch {
       /* 先恢复按钮：保存确认框可能要停留一会儿，别一直显示「停止录像」 */
       this.recording = false;
       const r = await this.recorder.stop();
-      promptAction.showToast({ message: r.ok ? '录像已保存到相册' : ('录像未保存：' + r.reason) });
+      this.getUIContext().getPromptAction().showToast({ message: r.ok ? '录像已保存到相册' : ('录像未保存：' + r.reason) });
     } else {
       const r = await this.recorder.start(
-        getContext(this) as common.UIAbilityContext, this.base, this.cookie);
+        this.getUIContext().getHostContext() as common.UIAbilityContext, this.base, this.cookie);
       this.recording = r.ok;
-      promptAction.showToast({
+      this.getUIContext().getPromptAction().showToast({
         message: r.ok ? '开始录像 · 再点停止' : ('录像失败：' + r.reason)
       });
     }
@@ -938,14 +939,14 @@ struct Watch {
     if (this.recorder.isRecording()) {
       this.recording = false;
       this.recorder.stop().then((r: SaveResult) => {
-        promptAction.showToast({
+        this.getUIContext().getPromptAction().showToast({
           message: r.ok ? '录像已保存到相册' : ('录像未保存：' + r.reason)
         });
       }).catch(() => {});
     } else {
       this.recorder.destroy();
     }
-    router.back();
+    this.getUIContext().getRouter().back();
   }
 
   private resetZoom(): void {
@@ -954,12 +955,12 @@ struct Watch {
     this.pinchBase = 1;
     const s: CamState | null = this.curState;
     if (s !== null) { this.api.setZoom(1).catch(() => {}); }
-    promptAction.showToast({ message: '变焦已复位 1.0×' });
+    this.getUIContext().getPromptAction().showToast({ message: '变焦已复位 1.0×' });
   }
 
   private goModeSelect(): void {
     this.closePlayer();
-    router.replaceUrl({ url: 'pages/ModeSelect' }).catch(() => {});
+    this.getUIContext().getRouter().replaceUrl({ url: 'pages/ModeSelect' }).catch(() => {});
   }
 
   private statusColor(): string {
@@ -1050,7 +1051,7 @@ struct Watch {
         IconButton({
           icon: 'back', px: 40, iconSize: 20,
           bgOverride: ON_IMAGE.chipBg, colorOverride: ON_IMAGE.text,
-          onTap: () => { router.back(); }
+          onTap: () => { this.getUIContext().getRouter().back(); }
         })
         if (this.fullscreen) {
           Row() {
@@ -1374,7 +1375,7 @@ struct Watch {
           Button('返回重新连接').margin({ top: SP.S })
             .fontColor(ON_IMAGE.text).backgroundColor(ON_IMAGE.brandSolid)
             .borderRadius(RD.CHIP)
-            .onClick(() => { router.back(); })
+            .onClick(() => { this.getUIContext().getRouter().back(); })
         }
         .width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor('#000000')
       }

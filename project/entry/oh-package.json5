@@ -5,5 +5,8 @@
   "main": "",
   "author": "Wyf841015",
   "license": "MIT",
-  "dependencies": {}
+  "dependencies": {
+    "libcamstream_encoder.so": "file:./src/main/cpp/types/libcamstream_encoder",
+    "libcamstream_player.so": "file:./src/main/cpp/types/libcamstream_player"
+  }
 }

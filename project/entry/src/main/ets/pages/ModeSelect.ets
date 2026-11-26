@@ -33,7 +33,7 @@ struct ModeSelect {
   }
 
   aboutToAppear(): void {
-    const ctx = getContext(this) as common.UIAbilityContext;
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
     ThemeStore.init(ctx);
     currentWindow(ctx).then((win: window.Window | null) => {
       if (win === null) { return; }
@@ -62,16 +62,16 @@ struct ModeSelect {
     } catch (e) {
       // 记忆失败不阻塞进入
     }
-    router.pushUrl({ url: mode === 'server' ? 'pages/Server' : 'pages/Connect' })
+    this.getUIContext().getRouter().pushUrl({ url: mode === 'server' ? 'pages/Server' : 'pages/Connect' })
       .catch(() => {});
   }
 
   private copy(text: string, tip: string): void {
     const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
     pasteboard.getSystemPasteboard().setData(data).then(() => {
-      promptAction.showToast({ message: tip, duration: 1600 });
+      this.getUIContext().getPromptAction().showToast({ message: tip, duration: 1600 });
     }).catch(() => {
-      promptAction.showToast({ message: '复制失败', duration: 1600 });
+      this.getUIContext().getPromptAction().showToast({ message: '复制失败', duration: 1600 });
     });
   }
 

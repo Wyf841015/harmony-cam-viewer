@@ -221,15 +221,12 @@ export class CameraSvc {
           Log.warn(TAG, 'VideoOutput start 异常: ' + JSON.stringify(e));
         }
       }
-      if (this.jpegPreviewOut !== null) {
-        try {
-          await this.jpegPreviewOut.start();
-          this.jpegEnabled = true;
-          Log.info(TAG, 'JPEG 第二路预览已启动');
-        } catch (e) {
-          Log.warn(TAG, 'JPEG 预览 start 异常（MJPEG 无画面）: ' + JSON.stringify(e));
-          this.jpegEnabled = false;
-        }
+      /* JPEG 第二路预览：session.start() 已把该路 output 一并带起，imageArrival 照常出帧。
+         旧代码在此额外调用 PreviewOutput.start()（自 API 11 废弃），真机实测恒抛 7400201
+         （见 DELIVERY §"日志噪音"），属无效调用，直接删除；仅按 output 是否存在置位。 */
+      this.jpegEnabled = this.jpegPreviewOut !== null;
+      if (this.jpegEnabled) {
+        Log.info(TAG, 'JPEG 第二路预览随 session 启动');
       }
       this.encodingEnabled = true;
       this.opened = true;

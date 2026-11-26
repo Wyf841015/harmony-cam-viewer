@@ -10,6 +10,7 @@
  * 码位取自 MaterialIcons-Regular.codepoints，与安卓 IconFont 使用的 PUA 段一致。
  */
 import { font, UIContext } from '@kit.ArkUI';
+// 说明：font.FontOptions 用于类型标注；实际注册用 UIContext.getFont()（全局 font.registerFont 已废弃）
 import { themeOf } from '../common/Theme';
 
 export const ICON_FAMILY: string = 'material-icons';
@@ -18,21 +19,16 @@ let registered: boolean = false;
 
 /**
  * 注册图标字体；幂等。
- * 必须传页面的 UIContext：全局 font.registerFont 在 UIAbility.onCreate 阶段
- * 注册的字体不会进入页面渲染引擎，图标会整页空白。
+ * 必须传页面的 UIContext：全局 font.registerFont 已废弃，且早期注册不会进入页面渲染引擎。
  */
-export function registerIconFont(ctx?: UIContext): void {
+export function registerIconFont(ctx: UIContext): void {
   if (registered) { return; }
   try {
     const opt: font.FontOptions = {
       familyName: ICON_FAMILY,
       familySrc: $rawfile('material_icons.ttf')
     };
-    if (ctx !== undefined) {
-      ctx.getFont().registerFont(opt);
-    } else {
-      font.registerFont(opt);
-    }
+    ctx.getFont().registerFont(opt);
     registered = true;
   } catch (e) {
     // 注册失败时回退到系统字体，图标显示为空白，但不影响其它功能

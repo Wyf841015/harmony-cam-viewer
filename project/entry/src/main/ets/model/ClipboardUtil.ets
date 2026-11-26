@@ -2,21 +2,23 @@
  * 复制文本到系统剪贴板（对齐安卓「地址 Tab 点击复制」）。
  */
 import { pasteboard } from '@kit.BasicServicesKit';
-import { promptAction } from '@kit.ArkUI';
+import { UIContext } from '@kit.ArkUI';
 
-export function copyText(text: string, hint: string): void {
+/** 复制文本到剪贴板并提示。传入页面 UIContext 以使用非废弃的 PromptAction（API 10+） */
+export function copyText(text: string, hint: string, ui: UIContext): void {
+  const toast = (msg: string): void => { ui.getPromptAction().showToast({ message: msg }); };
   try {
     const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
     const board = pasteboard.getSystemPasteboard();
     board.setData(data, (err) => {
       if (err) {
-        promptAction.showToast({ message: '复制失败' });
+        toast('复制失败');
       } else {
-        promptAction.showToast({ message: hint });
+        toast(hint);
       }
     });
   } catch (e) {
-    promptAction.showToast({ message: '复制失败' });
+    toast('复制失败');
   }
 }
 

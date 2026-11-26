@@ -238,3 +238,53 @@
 - 未覆盖：WebRTC 隧道（需观看端配合）、native AVCodec/OHAudio 长时间稳定性（需持续运行）、
   API 12 老设备兼容（fill/stroke 已改全版本写法，但无老设备实测）。
 - 剩余：阶段 4 收尾（deprecated 清理 + native .d.ts 声明），非阻塞。
+
+---
+
+## 9. 阶段 4 执行记录（2026-11-26 完成）
+
+> 目标：清理 deprecated 接口 + 为两个 native .so 补 .d.ts 声明。
+
+### 9.1 deprecated 接口清理（57 → 0）
+- 全部替代 API 均核实 compatible=12 可用（本地 SDK d.ts `@since`）：
+  `getHostContext`/`px2vp`/`vp2px`/`setXComponentSurfaceRect` since 12；
+  `UIContext.getRouter/getPromptAction/getFont` since 10；`TextDecoder.decodeToString` since 11。
+- 改动清单：
+  - **页面组件**（Watch/Server/Connect/ModeSelect，46 处）：`getContext(this)` → `this.getUIContext().getHostContext()`；
+    `promptAction.showToast` → `this.getUIContext().getPromptAction().showToast`；
+    `router.pushUrl/replaceUrl/back/getParams` → `this.getUIContext().getRouter().*`；
+    `px2vp/vp2px` → `this.getUIContext().*`。批量脚本替换，编译零错误、无 this 作用域问题。
+  - `common/Insets.ets`：`px2vp` → `win.getUIContext().px2vp()`（2 处）。
+  - `model/ClipboardUtil.ets`：`copyText()` 增 `ui: UIContext` 参数，内部用 `ui.getPromptAction().showToast()`；
+    调用方 `components/ControlPanel.ets` 两处传 `this.getUIContext()`（3 处）。
+  - `model/HttpUtil.ets`：`decodeWithStream` → `decodeToString`（1 处）。
+  - `components/Icon.ets`：`registerIconFont(ctx?: UIContext)` → 必传 `ctx`，移除废弃的全局 `font.registerFont` fallback（1 处）。
+  - `pages/Watch.ets`：`setXComponentSurfaceSize` → `setXComponentSurfaceRect`（字段名相同，1 处）。
+  - `model/CameraSvc.ets`：`jpegPreviewOut.start()`（PreviewOutput.start 自 API 11 废弃）**删除**——
+    依据 DELIVERY 既有记录「session.start() 已把流带起，该调用恒抛 7400201 仅日志噪音」，
+    改为 `jpegEnabled = (jpegPreviewOut !== null)`。真机验证帧源正常、日志噪音消失（1 处）。
+- 验证：`build_deprecated3.log` deprecated 警告 **57 → 0**（其余 110 条为「Function may throw」/设备能力提示，非 deprecated）。
+
+### 9.2 native .so 的 .d.ts 声明（napi 校验警告 3 → 0）
+- 按官方 napi 声明机制，为两个自编译 .so 建标准 types 目录：
+  - `cpp/types/libcamstream_encoder/{index.d.ts, oh-package.json5}`：声明 start/setParameter/stop/isRunning/
+    forceIdr/startAudio/writePcm/getAsc/stopAudio/isAudioRunning + H264Frame/AacFrame 接口。
+  - `cpp/types/libcamstream_player/{index.d.ts, oh-package.json5}`：声明 startRtsp/startMjpeg/startHttp/
+    stop/getStats + PlayerStats 接口。
+- `entry/oh-package.json5` dependencies 增加两个 `file:./src/main/cpp/types/...` 本地依赖；
+  `ohpm install` 生成符号链接（oh_modules/libcamstream_*.so → types 目录）。
+- 声明签名逐一比对 C++ 侧 `napi_property_descriptor`（encoder_bridge.cpp / napi_bridge.cpp）与 ETS 包装层。
+- 验证：`build_dts.log` → BUILD SUCCESSFUL，`is not verified` 警告 **3 → 0**，`Cannot find module` 0。
+
+### 9.3 真机回归（API 26 设备 192.168.43.94，密码 228612）
+- 装机 target=26 HAP 成功；进服务端自动推流，截图显示「推流中 / 1280×720 / 录音中 / H.264」，
+  预览有实时画面（删除 jpegPreviewOut.start 后第二路 JPEG 帧源仍正常）。
+- 端点回归全 PASS：`/api/state`（running、frameSeq 增长、audioRunning=true）、
+  snapshot.jpg（49731B 完整 JPEG）、fMP4（moof28/mdat28、双轨、problems=[]）、
+  裸 H.264（SPS/PPS 起始码、无污染）。
+- hilog 确认：7400201「JPEG 预览 start 异常」日志 **0 条**（旧噪音消除），
+  「JPEG 第二路预览随 session 启动」正常输出。
+
+### 9.4 阶段 4 结论
+✅ deprecated 57→0、napi 校验 3→0，真机回归全通过，7400201 日志噪音顺带消除。
+**API 26 升级四阶段（0/1/2/3/4）全部完成，编译与真机双重验证成立。**

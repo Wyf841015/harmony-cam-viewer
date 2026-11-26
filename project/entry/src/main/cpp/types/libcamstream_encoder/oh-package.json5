@@ -1,0 +1,8 @@
+{
+  "name": "libcamstream_encoder.so",
+  "types": "./index.d.ts",
+  "version": "1.0.0",
+  "description": "CamStream H.264/AAC native encoder NAPI type declarations",
+  "author": "Wyf841015",
+  "license": "MIT"
+}

@@ -19,10 +19,12 @@ export const ZERO_INSETS: Insets = { top: 0, bottom: 0 };
 export function readInsets(win: window.Window): Insets {
   const out: Insets = { top: 0, bottom: 0 };
   try {
+    // px2vp 全局函数自 API 18 起废弃；用当前窗口关联的 UIContext.px2vp（API 12+）
+    const ui = win.getUIContext();
     const sys: window.AvoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
-    if (sys.visible) { out.top = px2vp(sys.topRect.height); }
+    if (sys.visible) { out.top = ui.px2vp(sys.topRect.height); }
     const nav: window.AvoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
-    if (nav.visible) { out.bottom = px2vp(nav.bottomRect.height); }
+    if (nav.visible) { out.bottom = ui.px2vp(nav.bottomRect.height); }
   } catch (e) {
     // 读不到就用 0，不阻塞渲染
   }

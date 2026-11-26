@@ -92,7 +92,7 @@ struct Connect {
   }
 
   aboutToAppear(): void {
-    const ctx = getContext(this) as common.UIAbilityContext;
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
     ThemeStore.init(ctx);
     currentWindow(ctx).then((win: window.Window | null) => {
       if (win === null) { return; }
@@ -194,7 +194,7 @@ struct Connect {
   }
 
   private toast(msg: string): void {
-    promptAction.showToast({ message: msg, duration: 1800 });
+    this.getUIContext().getPromptAction().showToast({ message: msg, duration: 1800 });
   }
 
   private probeRtsp(host: string): Promise<boolean> {
@@ -300,7 +300,7 @@ struct Connect {
     if (mode === 'rtsp' || mode === 'tunnel' || mode === 'mjpeg' || mode === 'webrtc') {
       proto = mode;
     }
-    router.pushUrl({
+    this.getUIContext().getRouter().pushUrl({
       url: 'pages/Watch',
       params: { base: base, pwd: pwd, cookie: cookie, state: stateStr, protocol: proto }
     }).catch((e: Object) => { Log.error(TAG, '跳转失败: ' + JSON.stringify(e)); });
@@ -355,7 +355,7 @@ struct Connect {
   }
 
   private backToSelect(): void {
-    router.replaceUrl({ url: 'pages/ModeSelect' }).catch(() => { router.back(); });
+    this.getUIContext().getRouter().replaceUrl({ url: 'pages/ModeSelect' }).catch(() => { this.getUIContext().getRouter().back(); });
   }
 
   /* ───────── 我的服务器 ───────── */

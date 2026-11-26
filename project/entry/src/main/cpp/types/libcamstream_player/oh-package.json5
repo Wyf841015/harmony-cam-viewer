@@ -1,0 +1,8 @@
+{
+  "name": "libcamstream_player.so",
+  "types": "./index.d.ts",
+  "version": "1.0.0",
+  "description": "CamStream native player NAPI type declarations",
+  "author": "Wyf841015",
+  "license": "MIT"
+}

@@ -9,7 +9,8 @@ import { HttpRequest } from './CamState';
 /** ArrayBuffer → UTF-8 字符串 */
 export function bufToStr(buf: ArrayBuffer): string {
   const dec: util.TextDecoder = util.TextDecoder.create('utf-8');
-  return dec.decodeWithStream(new Uint8Array(buf));
+  // decodeWithStream 自 API 9 起废弃，替代 decodeToString（API 11+，compatible=12 可用）
+  return dec.decodeToString(new Uint8Array(buf));
 }
 
 /** 字符串 → UTF-8 ArrayBuffer */
