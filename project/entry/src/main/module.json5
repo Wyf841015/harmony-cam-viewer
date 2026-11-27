@@ -61,6 +61,10 @@
         "reason": "$string:perm_netinfo_reason",
         "usedScene": { "abilities": ["EntryAbility"], "when": "always" }
       },
+      /* 保留声明：AGC 上该应用已审批通过的 WRITE_IMAGEVIDEO ACL 无法撤销，
+         所有 Profile 都会自动带上它。若包内不声明，发布检测会因
+         「Profile 与软件包权限未一一对应」被拦截。实际保存走
+         GallerySaver 的 showAssetsCreationDialog（免权限），不调用需此权限的 API。 */
       {
         "name": "ohos.permission.WRITE_IMAGEVIDEO",
         "reason": "$string:perm_write_image_reason",

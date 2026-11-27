@@ -1,14 +1,14 @@
 /**
  * 把沙箱里的媒体文件存进系统相册。
  *
- * 为什么单独抽出来：截图和录像原来都走 PhotoAccessHelper.createAsset，
- * 而这个接口要求 ohos.permission.WRITE_IMAGEVIDEO —— 它是 system_basic
- * 级别的受限权限，普通应用根本申请不到。于是「下载成功、写相册失败」，
- * 用户看到的就是「截图失败 / 录像失败」。
- *
- * 现在的做法：showAssetsCreationDialog（API 12 起支持，**无需任何权限**），
+ * 保存走 showAssetsCreationDialog（API 12 起，**无需任何权限**）：
  * 系统弹一次确认框，返回的 URI 自带写入授权，直接把文件拷进去即可。
- * 若机型上该接口不可用，再退回 createAsset（有权限时仍能走通）。
+ * 不调用需要 WRITE_IMAGEVIDEO 的 createAsset，避免依赖受限权限。
+ *
+ * 注意：module.json5 仍保留 WRITE_IMAGEVIDEO 声明，并非本模块要用，
+ * 而是 AGC 上该应用已审批通过的 ACL 无法从 Profile 移除，后续所有
+ * Profile 都会带上它；若包内不声明，发布检测会因「Profile 与软件包
+ * 权限未一一对应」被拦截。两边都声明，检测才通过。
  */
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
@@ -94,20 +94,9 @@ export async function saveToGallery(ctx: common.Context, srcPath: string,
     Log.warn(TAG, '确认框保存失败 code=' + be?.code + ' ' + JSON.stringify(e));
   }
 
-  /* ② 兜底：设备真给了 WRITE_IMAGEVIDEO 就直接建档 */
-  try {
-    const uri: string = await helper.createAsset(type, ext);
-    return (await copyInto(srcPath, uri))
-      ? { ok: true, reason: '' }
-      : { ok: false, reason: '写入相册失败' };
-  } catch (e) {
-    const be = e as BusinessError;
-    const code: number = be?.code ?? 0;
-    if (code === 201 || code === 13900012) {
-      return { ok: false, reason: '系统未授予相册写入权限' };
-    }
-    return { ok: false, reason: '保存失败（code=' + code + '）' };
-  }
+  /* createAsset 需要 WRITE_IMAGEVIDEO 受限权限，应用已不声明，故不再兜底。
+     确认框接口失败时给用户明确提示，避免静默无响应。 */
+  return { ok: false, reason: '系统保存接口不可用' };
 }
 
 /** 删掉临时文件，失败忽略 */

@@ -737,3 +737,29 @@ SPS/PPS 带起始码 ✓、无 camstreamframe 污染 ✓、后续 IDR `00 00 00 
 - **验证**：`build_recfix3.log` **BUILD SUCCESSFUL**（0 error）；真机录制 20+ 秒后存入相册，
   时长显示与真实录制一致，写后读回日志确认 5 个 duration 字段已改写且读回值吻合；`samples/r_start.jpeg`、`samples/rec_done.jpeg` 为过程截图。
 - **本轮改动文件**：`model/Recorder.ets`（时长记录 + stop 修补）、`model/Mp4DurationPatcher.ets`（新增）、文档 `DELIVERY.md` §18。API 端点与协议标识未改动。
+
+## 19. 修复 AGC 测试审核提示「profile 内不存在 acl 声明」
+
+- **现象**：Release `.app` 上传 AGC 测试审核被拦截，提示 Profile 内不存在 ACL 声明。
+- **根因**：`module.json5` 仍声明 `ohos.permission.WRITE_IMAGEVIDEO`。该权限是 system_basic 级**受限开放权限（ACL）**，必须在 AGC 申请审批并写入签名 Profile 后才能使用；否则发布审核拦截。
+- **为何不申请 ACL**：该权限官方仅允许「克隆/备份/同步用户公共目录图片视频」场景，本应用只是把录像存进相册，场景不符，申请会被驳回。且 `GallerySaver.ets` 主路径早已改用 `showAssetsCreationDialog`（API 12 起，系统确认框授权，**无需任何权限**），该权限纯属遗留声明；`createAsset` 兜底在无 ACL 时必然失败，是死路径。
+- **修复**：`module.json5` 删除该权限声明；三份 `string.json` 删除 `perm_write_image_reason`；`GallerySaver.ets` 删除 createAsset 兜底并更新说明，确认框失败时明确提示「系统保存接口不可用」。
+- **验证**：`build_assembleApp_release_noload.log` **BUILD SUCCESSFUL**；解包 HAP 的 `module.json`，权限只剩五个普通权限 `INTERNET`、`GET_NETWORK_INFO`、`GET_WIFI_INFO`、`CAMERA`、`MICROPHONE`，`WRITE_IMAGEVIDEO` 已不存在。新包 `build/outputs/default/project-default-signed.app`（6.8 MB）。
+- **后续（重要修正）**：本节初版判断为「彻底删除 WRITE_IMAGEVIDEO 即可」，真机 AGC 上传验证后**证明此路不通**，见 §20。
+
+## 20. ACL 报错最终解决：包内与 Profile 双向对齐
+
+- **§19 方案失败**：删掉包内 `WRITE_IMAGEVIDEO` 后，AGC 网页控制台仍报「检测申请的 ACL 权限在 Profile 和软件包配置文件是否同时具备、且一一对应」。
+- **根因**：解析本地签名 Profile（`~/.ohos/config/*harmony-cam-viewer*.p7b`）发现 `acls.allowed-acls = ["ohos.permission.WRITE_IMAGEVIDEO"]`。华为官方规则：**ACL 权限一旦审批通过就无法从 Profile 移除**，后续所有新 Profile 都会自动带上它（防止上架时因缺配置被驳回）；用户在开发者中心也确认无法删除该申请。因此 Profile 侧的 `WRITE_IMAGEVIDEO` 清不掉。
+- **最终方案**：反向对齐——把 `WRITE_IMAGEVIDEO` 声明**加回** `module.json5` 及三份 `string.json`，让包内权限与 Profile 一一对应；同时更新 `GallerySaver.ets` 注释说明该权限仅为满足 Profile 对齐而保留，实际保存仍走免权限的 `showAssetsCreationDialog`，不调用 `createAsset`。
+- **验证**：`build_assembleApp_acl_align.log` **BUILD SUCCESSFUL**；解包 HAP 的 `module.json` 权限含 `WRITE_IMAGEVIDEO`，与 Profile `allowed-acls = ["ohos.permission.WRITE_IMAGEVIDEO"]` 完全一致。新包 `build/outputs/default/project-default-signed.app`（6.8 MB，16:47）。
+- **权衡**：保留一个代码不实际调用的受限权限声明，测试包不走严格上架审核，风险可控；若将来正式上架被质疑「权限场景不符」，需另行处理（如走 picker 替代方案后申请删除 ACL，或换包）。
+- **下一步**：用 16:47 的新包重新走 DevEco Build → Upload Product 上传；无需重新签名（沿用已审批 ACL 的 Profile，包内已声明与之对齐）。
+
+## 21. 播放页横屏状态信息显示不全
+
+- **现象**：播放页切横屏后，状态胶囊只剩连接状态，看不到「输出 4K · 码率」等信息（竖屏正常）。
+- **根因**：`Watch.ets` 的 `statusChip()` 第 1035 行刻意按 `fullscreen` 分支——横屏时只渲染 `statusText`，把 `infoText`（输出分辨率 + 码率）丢掉。原注释称「横屏压成单行省高度」，但横屏屏幕更宽、胶囊在顶栏按钮行有 `layoutWeight(1)` 占据剩余空间，完全放得下完整信息，属不必要的显示删减。
+- **修复**：`statusChip()` 横竖屏统一渲染 `statusText + ' · ' + infoText`，保留 `maxLines(1)` + 超长省略号截断兜底；更新注释说明。
+- **验证**：`build_watch_status.log` **BUILD SUCCESSFUL**（`assembleApp --mode project -p buildMode=debug --no-daemon`；此前 daemon 报 `ECONNREFUSED 127.0.0.1:45000`，加 `--no-daemon` 规避）。真机装机后进入播放页（鱼缸隧道 tpbackup…:16607，HTTP/H.264），竖屏 `samples/watch_status_portrait.jpeg`、点全屏转横屏 `samples/watch_status_landscape.jpeg`——两态均完整显示「HTTP · H.264 · 有声 · 输出 4K · 300 kbps」，无截断，视频正常铺满（横屏小窗修复保持有效）。
+- **本轮改动文件**：`pages/Watch.ets`、`DELIVERY.md` §21。

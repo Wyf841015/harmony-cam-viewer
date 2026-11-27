@@ -1023,7 +1023,10 @@ struct Watch {
     }
   }
 
-  /** 状态胶囊：竖屏两行完整信息，横屏压成单行省高度 */
+  /** 状态胶囊：竖屏横屏都显示完整信息（设备名 + 连接状态 + 输出分辨率与码率）。
+   *  横屏时胶囊挤进顶栏按钮行，但屏幕更宽、胶囊 layoutWeight(1) 占据按钮间
+   *  剩余空间，足以放下完整信息；此前横屏刻意丢掉 infoText 导致看不到
+   *  「输出 4K · 码率」，属显示缺失，现已恢复。过长时仍以省略号截断。 */
   @Builder
   statusChip() {
     Row({ space: SP.S }) {
@@ -1032,7 +1035,7 @@ struct Watch {
         Text(this.labelText.length > 0 ? this.labelText : '正在连接…')
           .fontSize(FS.CAP).fontWeight(FontWeight.Medium).fontColor(ON_IMAGE.text)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.fullscreen ? this.statusText : (this.statusText + ' · ' + this.infoText))
+        Text(this.statusText + ' · ' + this.infoText)
           .fontSize(FS.MICRO).fontColor(ON_IMAGE.text2)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
