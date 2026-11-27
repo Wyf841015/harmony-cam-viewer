@@ -1,8 +1,8 @@
 {
   "string": [
-    { "name": "module_desc", "value": "镜流 观看端主模块" },
+    { "name": "module_desc", "value": "云眸 观看端主模块" },
     { "name": "EntryAbility_desc", "value": "远程观看手机摄像头" },
-    { "name": "EntryAbility_label", "value": "镜流" },
+    { "name": "EntryAbility_label", "value": "云眸" },
     { "name": "perm_internet_reason", "value": "连接摄像头设备并远程观看" },
     { "name": "perm_netinfo_reason", "value": "读取网络状态以判断连接是否可用" },
     { "name": "perm_background_reason", "value": "息屏时继续接收画面" },

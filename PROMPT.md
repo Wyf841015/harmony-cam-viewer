@@ -213,7 +213,7 @@ videoClientCount(): number { return this.mp4Clients.length + this.mjpegClients.l
    hdc tconn <ip>:<port>          # 必须与后续命令写在同一条 shell 里，跨命令会掉线
    hdc list targets
    hdc install -r entry-default-signed.hap
-   hdc shell aa start -a EntryAbility -b com.hermes.camviewer
+   hdc shell aa start -a EntryAbility -b com.wyf.camviewer
    hdc fport tcp:18080 tcp:8080   # 同样每条命令内重建
    curl -s "http://127.0.0.1:18080/api/login?pwd=<6位密码>" -c ck.txt
    curl -s -b ck.txt "http://127.0.0.1:18080/api/state"
@@ -257,7 +257,7 @@ videoClientCount(): number { return this.mp4Clients.length + this.mjpegClients.l
 
 1. **不改客户端**。`Watch.ets`、`Fmp4Player.ets`、`NativePlayer.ets`、`mp4_demuxer.cpp`、`video_decoder.cpp`、`audio_player.cpp`、`rtsp_client.cpp`、`Connect.ets` 一律不动。本轮所有工作都在服务端（`MjpegServer` / `RtspServer` / `RtspTunnel` / `Fmp4Muxer` / `h264_encoder` / `Server.ets` 的接线部分）。
 2. **不重构**。不重命名现有类/方法，不改 `/api/*` 现有字段语义，不动已经验证通过的 fMP4 容器写法（`tfhd flags=0x020000`、`trun` 单样本含 4 字节长度前缀、`avcC` 的 `numOfPictureParameterSets=1`、`trex` 24 字节 payload、`mfhd` version+flags+seq）。**这些是花了很久才对齐 MSE 的，改一个字节就可能全盘回退。**
-3. **不改构建产物**。不提交 `build/`、`.hvigor/`、`.idea/`、`oh_modules/`；不修改 `AppScope/app.json5` 的包名 `com.hermes.camviewer`。
+3. **不改构建产物**。不提交 `build/`、`.hvigor/`、`.idea/`、`oh_modules/`；不修改 `AppScope/app.json5` 的包名 `com.wyf.camviewer`。
 4. **ArkTS 严格模式**：禁止 `any`、`// @ts-ignore`、对象字面量裸传（需显式接口 + `as`）、`import` 必须在文件顶部、`Record<string, Object>` 赋值要显式声明类型。历史踩坑：`UDPSendOptions.address` 是 `NetAddress` 不是 string；`NetAddress.port` 是 `number|undefined` 要 `?? 0`；`AudioCapturerInfo` 字段是 `source` 不是 `sourceType`。
 5. **Socket 写入必须串行**。任何 `client.send()` 都要走每条连接的单条 Promise 链（`sendChains`）或自建队列；并发写 = 字节交错 = 播放器解析失败。
 6. **不欺骗控制台**：做不到的能力返回 `{"ok":false,"unsupported":...}` 或 `{"ok":false,"reason":...}`，不许返回 `ok:true` 但什么也没做。

@@ -6,7 +6,7 @@
 
 ## 1. 应用定位
 
-`com.hermes.camviewer`（工程名 `harmony-cam-viewer`）是一个鸿蒙手机应用，两种模式：
+`com.wyf.camviewer`（工程名 `harmony-cam-viewer`）是一个鸿蒙手机应用，两种模式：
 
 - **观看端**：连别人的摄像头（RTSP / MJPEG / HTTP fMP4 / WebRTC 客户端）。
 - **当摄像头（服务端）**：本机采集 → H.264/AAC 编码 → 对外提供 HTTP 8080 + RTSP 8554。

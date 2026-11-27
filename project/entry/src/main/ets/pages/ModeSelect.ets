@@ -224,7 +224,7 @@ struct ModeSelect {
 
       if (this.sheet === 'license') {
         Scroll() {
-          Text('镜流 使用以下开源组件：\n\n' +
+          Text('云眸 使用以下开源组件：\n\n' +
             '· AndroidX / Jetpack（Apache License 2.0）\n' +
             '· Media3 ExoPlayer（Apache License 2.0）\n' +
             '· CameraX（Apache License 2.0）\n' +
@@ -346,7 +346,7 @@ struct ModeSelect {
               .shadow({ radius: 26, color: this.t().brandLine, offsetX: 0, offsetY: 10 })
               .margin({ top: SP.S })
 
-              Text('镜流')
+              Text('云眸')
                 .fontSize(FS.DISPLAY).fontWeight(FontWeight.Bold)
                 .fontColor(this.t().text1).letterSpacing(0.4)
               Text('远程手机摄像头')
@@ -429,7 +429,7 @@ struct ModeSelect {
             Column({ space: 4 }) {
               Text('© 2026 Wyf841015')
                 .fontSize(FS.MICRO).fontColor(this.t().text3)
-              Text('镜流 v1.0 · 仅供个人使用')
+              Text('云眸 v1.0 · 仅供个人使用')
                 .fontSize(FS.MICRO).fontColor(this.t().text3)
             }
             .width('100%').margin({ top: SP.XXL, bottom: SP.XXL })

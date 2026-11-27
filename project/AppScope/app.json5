@@ -1,6 +1,6 @@
 {
   "app": {
-    "bundleName": "com.hermes.camviewer",
+    "bundleName": "com.wyf.camviewer",
     "vendor": "hermes",
     "versionCode": 1000000,
     "versionName": "1.0.0",

@@ -422,7 +422,7 @@ quality: 85→85, 999→95（钳位正常） | force-idr: ok
 
 - `hvigorw assembleHap` → **BUILD SUCCESSFUL**（21s，0 error），已装机。
 - 真机横屏验证：设备解锁后经 WiFi hdc 串联操作
-  （`aa start com.hermes.camviewer` → 点「看别的设备」自动重连上次服务端 → 点画面唤出控制栏 →
+  （`aa start com.wyf.camviewer` → 点「看别的设备」自动重连上次服务端 → 点画面唤出控制栏 →
   点右上角全屏进横屏 2844×1260 → 点底部「菜单」）→ 面板成功弹出。
 - **`uitest dumpLayout` 布局实测**（横屏 2844×1260 px，≈948×420vp，比例 3x）：
   - 面板 Tab 行 x1159..2572；参数区左列 x968..1830、右列 x1901..2763（两列并排确认）。
@@ -704,7 +704,7 @@ SPS/PPS 带起始码 ✓、无 camstreamframe 污染 ✓、后续 IDR `00 00 00 
   - ArkTS：`pages/ModeSelect.ets` 品牌大标题、版权行、开源声明；`pages/Server.ets` 顶部品牌；`model/MjpegServer.ets` 内嵌登录页 / 观看页 HTML 标题；`model/GallerySaver.ets` 相册文件名前缀。
   - 包元数据：根目录与 `entry` 的 `oh-package.json5` description。
   - 文档标题：`API26_UPGRADE_ASSESSMENT.md`、`docs/PROJECT-README-原始工程说明.md`。
-- **刻意保留 CamStream（保证互通与设置不丢）**：bundleName `com.hermes.camviewer`、全部 `camstream*` 偏好键、mDNS `_camstream._tcp` 及 serviceName、`camstream://` URL scheme、Cookie `camstream_token`、multipart boundary `camstreamframe`、`libcamstream_*.so` NAPI 模块名、RTSP realm/Server/SDP 会话名、日志 tag、技术注释与 `reference-android/` 原始资料。
+- **刻意保留 CamStream（保证互通与设置不丢）**：bundleName `com.wyf.camviewer`、全部 `camstream*` 偏好键、mDNS `_camstream._tcp` 及 serviceName、`camstream://` URL scheme、Cookie `camstream_token`、multipart boundary `camstreamframe`、`libcamstream_*.so` NAPI 模块名、RTSP realm/Server/SDP 会话名、日志 tag、技术注释与 `reference-android/` 原始资料。
 - **验证**：`build_rename.log` **BUILD SUCCESSFUL**（0 error）；真机 `samples/brand_mode.jpeg` 首页大标题「镜流」、版权行「镜流 v1.0」，`samples/brand_server.jpeg` 推流页顶部「镜流」；`bm dump` 确认 label 指向新资源值。
 
 ## 17. 文案去掉「局域网」限定
@@ -763,3 +763,27 @@ SPS/PPS 带起始码 ✓、无 camstreamframe 污染 ✓、后续 IDR `00 00 00 
 - **修复**：`statusChip()` 横竖屏统一渲染 `statusText + ' · ' + infoText`，保留 `maxLines(1)` + 超长省略号截断兜底；更新注释说明。
 - **验证**：`build_watch_status.log` **BUILD SUCCESSFUL**（`assembleApp --mode project -p buildMode=debug --no-daemon`；此前 daemon 报 `ECONNREFUSED 127.0.0.1:45000`，加 `--no-daemon` 规避）。真机装机后进入播放页（鱼缸隧道 tpbackup…:16607，HTTP/H.264），竖屏 `samples/watch_status_portrait.jpeg`、点全屏转横屏 `samples/watch_status_landscape.jpeg`——两态均完整显示「HTTP · H.264 · 有声 · 输出 4K · 300 kbps」，无截断，视频正常铺满（横屏小窗修复保持有效）。
 - **本轮改动文件**：`pages/Watch.ets`、`DELIVERY.md` §21。
+
+## 22. 品牌改名：镜流 → 云眸
+
+- **原因**：「镜流」已被占用（重名），改用「云眸」（云＝公网远程，眸＝镜头之眼）；英文标识 `Jingliu` → `Yunmou`。
+- **范围**：仅替换用户可见品牌文案，协议标识一行未动（bundleName `com.wyf.camviewer`、`camstream_*` 偏好键、`_camstream._tcp`、Cookie 名、NAPI 模块名等与 §16 保持一致）。
+- **改动位置**
+  - 资源：`AppScope/.../string.json`（`app_name` / `app_desc`）；`entry` 的 `base` / `zh_CN` / `en_US` 三份 `string.json`（`module_desc`、`EntryAbility_label`，英文 `Yunmou`）。
+  - ArkTS：`pages/ModeSelect.ets`（品牌大标题、版权行、开源声明）、`pages/Server.ets`（顶部品牌）、`model/MjpegServer.ets`（内嵌登录页 / 观看页 HTML 标题与 H1）、`model/GallerySaver.ets`（相册文件名前缀 `云眸_`）。
+  - 包元数据：根目录与 `entry` 的 `oh-package.json5` description。
+  - 文档标题：`docs/CODE_REVIEW_STANDARD.md`、`docs/CODE_REVIEW_REPORT.md`、`docs/PROJECT-README-原始工程说明.md`。
+- **保留**：§16/§17 中记录当时命名状态的历史文字不作篡改（与 §17 同一处理原则）；`samples/brand_*.jpeg` 等历史截图亦保留原貌。
+- **验证**：`build_rebrand_yunmou.log` **BUILD SUCCESSFUL**（0 error）。改包名前的真机验证沿用 §21 截图（品牌文案改动不影响布局）。
+
+## 23. 应用包名改为 com.wyf.camviewer
+
+- **改动**：`AppScope/app.json5` `bundleName` `com.hermes.camviewer` → `com.wyf.camviewer`；同步更新所有文档中的包名引用（README、PROMPT、API26 评估、CONTEXT、DELIVERY、PROJECT-README）。
+- **刻意不改**：Android 参考实现包名 `com.hermes.camstream`（`reference-android/`、HANDOFF、PROTO-README 中的引用）——那是互通协议的参考源，不是本鸿蒙应用的包名。deeplink `camstream://` scheme、`camstream_*` 偏好键、mDNS `_camstream._tcp`、Cookie 名、NAPI 模块名均不含旧包名，不受影响。
+- **签名影响（重要）**：hvigor `SignHap` 强制校验 `app.json5` 的 bundleName 与签名 Profile 内 `bundle-name` 一致，报 `00303074 Configuration Error`。本地 debug Profile（`~/.ohos/config/*.p7b`）绑定 `com.hermes.camviewer`，由 AGC 签发、无纯命令行绕过方式。**必须**在 DevEco 里重新自动签名，为 `com.wyf.camviewer` 生成新 Profile。
+- **AGC 影响**：AGC 上原应用标识为 `com.hermes.camviewer`，新包名需在 AGC 重新创建应用（或通过自动签名向导现场创建）；原应用的 ACL 审批记录不跟随新应用，新包需重新走 ACL 对齐流程（见 §19/§20）。
+- **编译状态**：首次 `build_rebundle.log` 因 Profile 未刷新在 `SignHap` 失败；用户在 DevEco 重新自动签名后，`build_rebundle_ok.log`（debug）与 `build_rebundle_release.log`（release）均 **BUILD SUCCESSFUL**（42 任务），`SignHap`/`SignApp` 通过。
+- **签名核对**（新 Profile `default_project_WWnibB9pSmloaqJKDmw9qZjZN_0ALqHkaNmlUjx9Gp8=.p7b`，17:17 生成）：`bundle-name = com.wyf.camviewer`；`acls.allowed-acls = ["ohos.permission.WRITE_IMAGEVIDEO"]`，与包内 `module.json` 权限声明一致；`device-ids` 含当前真机 UDID。包内 `pack.info` 的 `bundleName = com.wyf.camviewer`，HAP 二进制串中旧包名出现 0 次。
+- **真机验证**：新包装机成功（`hdc install ...entry-default-signed.hap`）；`aa start -a EntryAbility -b com.wyf.camviewer` 启动正常。首页截图 `samples/yunmou_mode.jpeg`：品牌「云眸」、眉标「IP CAMERA · 远程」、副标「远程手机摄像头」、版权「云眸 v1.0 · 仅供个人使用」均正确；`samples/yunmou_connect.jpeg` 为连接页过程截图。
+- **提醒**：改 bundleName 后手机视为不同应用，本地 SecretStore（访问密码等）不会迁移，需重新设置。
+

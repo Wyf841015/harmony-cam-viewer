@@ -1,8 +1,8 @@
 {
   "string": [
-    { "name": "module_desc", "value": "镜流 手机摄像头" },
+    { "name": "module_desc", "value": "云眸 手机摄像头" },
     { "name": "EntryAbility_desc", "value": "手机摄像头（推流端与观看端）" },
-    { "name": "EntryAbility_label", "value": "镜流" },
+    { "name": "EntryAbility_label", "value": "云眸" },
     { "name": "perm_internet_reason", "value": "连接摄像头设备并进行远程推流与观看" },
     { "name": "perm_netinfo_reason", "value": "读取网络状态以判断连接是否可用" },
     { "name": "perm_write_image_reason", "value": "保存画面快照与录像到相册" },

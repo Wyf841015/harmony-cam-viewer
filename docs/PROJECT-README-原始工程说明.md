@@ -1,4 +1,4 @@
-# 镜流 观看端（HarmonyOS NEXT）
+# 云眸 观看端（HarmonyOS NEXT）
 
 远程手机摄像头 **纯观看客户端**，界面与功能对标 Android 原生版 `com.hermes.camstream` 的观看端（`ClientActivity`），不对接网页控制台。推流端能力已完全移除。
 

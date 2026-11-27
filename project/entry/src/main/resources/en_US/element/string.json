@@ -1,8 +1,8 @@
 {
   "string": [
-    { "name": "module_desc", "value": "Jingliu viewer module" },
+    { "name": "module_desc", "value": "Yunmou viewer module" },
     { "name": "EntryAbility_desc", "value": "Watch a remote camera" },
-    { "name": "EntryAbility_label", "value": "Jingliu" },
+    { "name": "EntryAbility_label", "value": "Yunmou" },
     { "name": "perm_internet_reason", "value": "Connect to camera devices for remote streaming and viewing" },
     { "name": "perm_netinfo_reason", "value": "Read network state" },
     { "name": "perm_background_reason", "value": "Keep receiving frames while screen is off" },

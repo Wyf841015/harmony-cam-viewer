@@ -838,7 +838,7 @@ struct Server {
 
       Column({ space: 3 }) {
         Row({ space: SP.S }) {
-          Text('镜流')
+          Text('云眸')
             .fontSize(FS.HEAD).fontWeight(FontWeight.Bold)
             .fontColor(this.t().text1)
           if (this.running) {

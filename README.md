@@ -36,7 +36,7 @@
 
 ## 关键事实（3 分钟速览）
 
-- 应用包名 `com.hermes.camviewer`，API 12，ArkTS 严格模式 + native（OH_VideoEncoder / OH_AudioCodec）。
+- 应用包名 `com.wyf.camviewer`，API 12，ArkTS 严格模式 + native（OH_VideoEncoder / OH_AudioCodec）。
 - 已跑通：HTTP 控制台 + 鉴权、fMP4 `/stream.mp4`（MSE 443 分片 append 全成功）、RTSP 8554（UDP + TCP interleaved，817 包/4s）、AAC 音轨（RTSP track1 + fMP4 esds）、空闲省电、连接统计、mDNS、屏幕常亮。
 - 唯一没闭环的验收项：**与安卓客户端互通**。它卡在 **RTSP-over-HTTP 隧道 `/rtsp` 未实现**——安卓 `TunnelRtspClient` 和 VLC 在只开 8080 的场景必须走这条通道。
 - 顺手要修的确定缺陷：`forceIdr` 恒 false（平台其实支持，见 PROMPT T2）、观看者计数重复（1 人显示 2 人）、**MJPEG `/video` 与 `/snapshot.jpg` 没有帧源**（`pushFrame()` 无调用点，网页控制台等于黑屏，见 PROMPT T7）。
