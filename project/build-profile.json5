@@ -1,4 +1,7 @@
 {
+  // 签名配置（signingConfigs）不入库：里面是本机绝对路径（含用户名）、keyAlias、
+  // 以及 DevEco 加密后的 keyPassword / storePassword。需要签名时由 DevEco 在本机
+  // 重新生成即可；签名材料（.p12 / .cer / .p7b）已在 .gitignore 里。
   "app": {
     "products": [
       {
