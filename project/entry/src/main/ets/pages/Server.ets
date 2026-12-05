@@ -1414,12 +1414,6 @@ struct Server {
               this.toast(on ? '下次进入本页将自动启动推流' : '已关闭自动推流');
             }
           })
-          SettingRow({
-            icon: 'moon', title: '熄屏持续推流',
-            desc: '系统限制不支持，推流期间会自动保持屏幕常亮',
-            trailing: '平台不支持', tone: 'plain', showArrow: true, last: true,
-            onTap: () => { this.toast('鸿蒙不支持熄屏后采集，推流时已自动保持屏幕常亮'); }
-          })
         }
       }
 

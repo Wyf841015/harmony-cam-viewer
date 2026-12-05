@@ -378,7 +378,7 @@ struct ModeSelect {
             /* 两张身份卡 */
             Column({ space: SP.M }) {
               this.identityCard('server', 'camera', '当摄像头',
-                '把这台手机变成摄像头，别的设备连进来', '熄屏可用', '多端观看',
+                '把这台手机变成摄像头，别的设备连进来', '前台推流', '多端观看',
                 'success')
               this.identityCard('client', 'monitor', '看别的设备',
                 '连另一台手机的摄像头，看画面还能控', '低延迟', '远程遥控',

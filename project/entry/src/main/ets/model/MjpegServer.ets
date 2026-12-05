@@ -50,7 +50,7 @@ input{width:100%;height:48px;border-radius:4px;border:1px solid #303030;backgrou
 padding:0 12px;font-size:15px;margin-bottom:14px}button{width:100%;height:48px;border:none;border-radius:4px;
 background:#1668dc;color:#fff;font-size:16px;font-weight:600;cursor:pointer}button:active{background:#0958d9}
 .err{color:#ff7875;font-size:13px;min-height:18px;margin-bottom:8px}
-</style></head><body><div class="card"><h1>云眸</h1><p>熄屏持续推流 · 手机摄像头</p>
+</style></head><body><div class="card"><h1>云眸</h1><p>前台推流 · 手机摄像头</p>
 <div><input type="password" id="pwd" placeholder="访问密码" autofocus>
 <div class="err" id="err"></div><button id="go">登录观看</button></div></div>
 <script>
