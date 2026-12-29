@@ -105,6 +105,12 @@ export interface ProbeResult {
 export class CamApi {
   /** 普通请求（状态轮询 / 遥控命令 / 快照）的读超时 */
   static readonly READ_TIMEOUT_MS: number = 6000;
+  /**
+   * 用户导入的自定义 CA PEM（来自连接页 TLS 设置）。
+   * ArkTS @ohos.net.http 的 caData 只接受单张 ≤8000 字节的 PEM 证书；
+   * native mbedTLS 侧则支持多张证书链。由 connect 页在应用设置时同步。
+   */
+  static customCaPem: string = '';
   private base: string = '';
   private cookie: string = '';
   private req: http.HttpRequest | null = null;
@@ -157,9 +163,9 @@ export class CamApi {
   }
 
   /**
-   * 登录。服务端的密码走 **query 参数**（不是 JSON body）：
-   *   POST /api/login?pwd=xxxx
-   * 成功后 Set-Cookie 下发 token。
+   * 登录。密码走 POST body（application/x-www-form-urlencoded），不进 URL / 代理日志：
+   *   POST /api/login  body: pwd=xxxx
+   * 服务端同时兼容旧 Android 客户端的 ?pwd= 查询参数。成功后 Set-Cookie 下发 token。
    */
   async login(host: string, pwd: string): Promise<ProbeResult> {
     const base = CamApi.normalizeHost(host);
@@ -169,9 +175,11 @@ export class CamApi {
     this.base = base;
     this.cookie = '';
 
-    const url = base + '/api/login?pwd=' + encodeURIComponent(pwd);
+    const url = base + '/api/login';
     try {
-      const resp = await this.request(url, http.RequestMethod.POST);
+      const resp = await this.request(url, http.RequestMethod.POST,
+        http.HttpDataType.STRING, CamApi.READ_TIMEOUT_MS,
+        'pwd=' + encodeURIComponent(pwd));
       if (resp.responseCode !== 200) {
         const body = typeof resp.result === 'string' ? resp.result : '';
         return {
@@ -371,7 +379,8 @@ export class CamApi {
 
   private async request(url: string, method: http.RequestMethod,
                         type: http.HttpDataType = http.HttpDataType.STRING,
-                        readTimeoutMs: number = CamApi.READ_TIMEOUT_MS): Promise<http.HttpResponse> {
+                        readTimeoutMs: number = CamApi.READ_TIMEOUT_MS,
+                        body: string = ''): Promise<http.HttpResponse> {
     if (this.req === null) {
       this.req = http.createHttp();
     }
@@ -381,9 +390,13 @@ export class CamApi {
     if (this.cookie.length > 0) {
       header['Cookie'] = this.cookie;
     }
+    if (body.length > 0) {
+      header['Content-Type'] = 'application/x-www-form-urlencoded';
+    }
     const options: http.HttpRequestOptions = {
       method: method,
       header: header,
+      extraData: body.length > 0 ? body : undefined,
       expectDataType: type,
       connectTimeout: 8000,
       /* 必须给有限超时。原来为了视频流写成 0（不限），但这条通道同时服务
@@ -393,6 +406,16 @@ export class CamApi {
       readTimeout: readTimeoutMs,
       usingCache: false
     };
+    /* HTTPS + 用户导入自定义 CA 时同步给 ArkTS HTTP 栈，否则登录/遥控请求
+       只信系统预置 CA，与 native mbedTLS 的信任策略不一致。caData 限制单张
+       PEM 且 ≤8000 字节（API 20+），不符合条件时保持默认预置 CA。 */
+    if (url.startsWith('https://')) {
+      const pem: string = CamApi.customCaPem.trim();
+      const blocks: RegExpMatchArray | null = pem.match(/BEGIN CERTIFICATE/g);
+      if (pem.length > 0 && pem.length <= 8000 && blocks !== null && blocks.length === 1) {
+        options.caData = pem;
+      }
+    }
     return await this.req.request(url, options);
   }
 

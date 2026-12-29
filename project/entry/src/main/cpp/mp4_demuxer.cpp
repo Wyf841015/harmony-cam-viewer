@@ -522,7 +522,8 @@ void Mp4Demuxer::parseMoof(uint64_t absStart, const uint8_t *p, size_t n) {
             }
         });
 
-        if (trun == nullptr || trackId == 0) return;
+        // 读 trun[0..7] 前必须先校验长度：远端畸形短 trun box 会造成越界读崩溃
+        if (trun == nullptr || trunLen < 8 || trackId == 0) return;
 
         uint8_t ver = trun[0];
         uint32_t flags = ((uint32_t)trun[1] << 16) | ((uint32_t)trun[2] << 8) | trun[3];

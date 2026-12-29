@@ -5,12 +5,14 @@
 import { router, window } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { socket } from '@kit.NetworkKit';
+import { picker, fileIo } from '@kit.CoreFileKit';
 import { promptAction } from '@kit.ArkUI';
 import { emitter } from '@kit.BasicServicesKit';
 import { CamApi, ProbeResult } from '../model/CamApi';
 import { ClientStore, RecentEntry } from '../model/ClientStore';
 import { DeviceStore, DeviceEntry } from '../model/DeviceStore';
-import { PlayerProtocol } from '../model/NativePlayer';
+import { NativePlayerApi, PlayerProtocol } from '../model/NativePlayer';
+import { TlsSettings } from '../model/TlsSettings';
 import { AppTheme, themeOf, ThemeStore, SP, RD, FS, TAP_MIN, MOTION } from '../common/Theme';
 import { GlassLevel, blurStyle, TOGGLE_GLASS } from '../common/Glass';
 import { AppIcon } from '../components/Icon';
@@ -68,6 +70,11 @@ struct Connect {
   @State editAddr: string = '';
   @State editPwd: string = '';
   @State editProto: ConnMode = 'auto';
+  /* TLS 证书校验设置：内置公共根 CA 始终启用；以下为用户自定义信任锚 */
+  @State tlsCaPem: string = '';
+  @State tlsCaLabel: string = '未导入';
+  @State tlsPinDraft: string = '';
+  @State tlsAllowSelfSigned: boolean = false;
   private win: window.Window | null = null;
   private avoidCb: (() => void) | null = null;
   /** 前台外部唤起监听（eventId 与 EntryAbility 约定一致） */
@@ -95,6 +102,8 @@ struct Connect {
   aboutToAppear(): void {
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
     ThemeStore.init(ctx);
+    /* 启动即注入内置公共根 CA 并恢复用户 TLS 设置（幂等） */
+    TlsSettings.init(ctx).catch(() => {});
     currentWindow(ctx).then((win: window.Window | null) => {
       if (win === null) { return; }
       this.win = win;
@@ -137,6 +146,15 @@ struct Connect {
         });
       }
       st.getRecent().then((list: RecentEntry[]) => { this.recent = list; });
+      /* 恢复用户导入的 CA / pin / 不安全降级开关到 native 策略 */
+      Promise.all([st.getTlsCaPem(), st.getTlsCertPin(), st.getTlsAllowSelfSigned()])
+        .then((vals: [string, string, boolean]) => {
+          this.tlsCaPem = vals[0];
+          this.tlsCaLabel = vals[0].length > 0 ? '已导入自定义 CA' : '未导入';
+          this.tlsPinDraft = vals[1];
+          this.tlsAllowSelfSigned = vals[2];
+          TlsSettings.apply(vals[0], vals[1], vals[2]);
+        });
     });
     DeviceStore.init(ctx).then(() => { return DeviceStore.list(); })
       .then((list: DeviceEntry[]) => { this.devices = list; })
@@ -196,6 +214,65 @@ struct Connect {
 
   private toast(msg: string): void {
     this.getUIContext().getPromptAction().showToast({ message: msg, duration: 1800 });
+  }
+
+  /** 把当前 TLS 设置同步到 native 与 ArkTS HTTP 两条栈（必须在连接前生效） */
+  private applyTlsSettings(): void {
+    TlsSettings.apply(this.tlsCaPem, this.tlsPinDraft.trim(), this.tlsAllowSelfSigned);
+  }
+
+  /** 从系统文件选择器导入 CA 根证书 PEM（.pem / .crt / .cer） */
+  private importCaFile(): void {
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    const opts = new picker.DocumentSelectOptions();
+    opts.fileSuffixFilters = ['.pem', '.crt', '.cer'];
+    opts.maxSelectNumber = 1;
+    new picker.DocumentViewPicker(ctx).select(opts).then((uris: Array<string>) => {
+      if (uris.length === 0) { return; }
+      return fileIo.readText(uris[0]).then((text: string) => {
+        const blocks: RegExpMatchArray | null = text.match(/BEGIN CERTIFICATE/g);
+        if (blocks === null || blocks.length === 0) {
+          this.toast('文件里没有找到 PEM 证书块');
+          return;
+        }
+        this.tlsCaPem = text;
+        this.tlsCaLabel = uris[0].split('/').pop() || '已导入自定义 CA';
+        /* ArkTS @ohos.net.http 的 caData 仅支持单张 <=8000 字节 PEM；
+           native mbedTLS 支持多证书 bundle，两者能力不同，导入时必须提示清楚。 */
+        if (blocks.length > 1 || text.length > 8000) {
+          this.toast('已导入（' + blocks.length + ' 张）：原生视频流可用，但 HTTPS 登录需单张 <=8000 字节 PEM');
+        } else {
+          this.toast('已导入 CA，点「保存设置」生效');
+        }
+      });
+    }).catch((e: Object) => {
+      Log.warn(TAG, '导入 CA 失败: ' + JSON.stringify(e));
+      this.toast('读取证书失败');
+    });
+  }
+
+  /** 保存 TLS 设置到偏好并立即应用到 native */
+  private saveTlsSettings(): void {
+    const pin: string = this.tlsPinDraft.trim().toLowerCase();
+    if (pin.length > 0 && !/^[0-9a-f]{64}$/.test(pin)) {
+      this.toast('证书 pin 必须是 64 位十六进制 SHA-256');
+      return;
+    }
+    this.tlsPinDraft = pin;
+    this.applyTlsSettings();
+    const st = ClientStore.getInstance();
+    Promise.all([
+      st.setTlsCaPem(this.tlsCaPem),
+      st.setTlsCertPin(pin),
+      st.setTlsAllowSelfSigned(this.tlsAllowSelfSigned)
+    ]).then(() => {
+      this.sheet = '';
+      if (this.tlsAllowSelfSigned) {
+        this.toast('已保存：不安全降级已开启，仅限可信局域网');
+      } else {
+        this.toast('TLS 证书校验设置已保存');
+      }
+    }).catch(() => { this.toast('保存 TLS 设置失败'); });
   }
 
   private probeRtsp(host: string): Promise<boolean> {
@@ -537,6 +614,44 @@ struct Connect {
     }
   }
 
+  /* ───────── TLS 证书校验状态 ───────── */
+  @Builder
+  tlsCard() {
+    SurfaceCard({ pad: SP.L }) {
+      Column({ space: SP.S }) {
+        SectionLabel({ text: 'TLS 证书校验', note: 'HTTPS 连接默认严格校验' })
+        Text('内置公共根 CA · 校验证书链与主机名')
+          .fontSize(FS.MICRO).fontColor(this.t().text3).width('100%')
+        if (this.tlsCaPem.length > 0 || this.tlsPinDraft.length > 0 || this.tlsAllowSelfSigned) {
+          Column({ space: 2 }) {
+            if (this.tlsCaPem.length > 0) {
+              Text('自定义 CA：' + this.tlsCaLabel)
+                .fontSize(FS.MICRO).fontColor(this.t().text2).width('100%')
+            }
+            if (this.tlsPinDraft.length > 0) {
+              Text('证书 Pin：已设置 SHA-256')
+                .fontSize(FS.MICRO).fontColor(this.t().text2).width('100%')
+            }
+            if (this.tlsAllowSelfSigned) {
+              Text('⚠ 已开启「允许自签」不安全降级（仅原生流），仅限可信局域网')
+                .fontSize(FS.MICRO).fontColor(this.t().danger).width('100%')
+            }
+          }
+          .width('100%')
+        }
+        Button('导入 CA / 设置证书 Pin')
+          .height(40)
+          .padding({ left: SP.M, right: SP.M })
+          .fontSize(FS.CAP)
+          .fontColor(this.t().text1)
+          .backgroundColor(this.t().glassFill)
+          .borderRadius(RD.CTRL)
+          .onClick(() => { this.sheet = 'tls'; })
+      }
+      .alignItems(HorizontalAlign.Start)
+    }
+  }
+
   /* ───────── 连接方式 ───────── */
   @Builder
   modeCard() {
@@ -671,6 +786,83 @@ struct Connect {
     .backgroundColor(this.t().glassFillStrong).borderRadius(RD.SHEET)
     .backgroundBlurStyle(blurStyle(GlassLevel.REGULAR))
     .border({ width: 0.5, color: this.t().rimLight })
+  }
+
+  @Builder
+  sheetTls() {
+    Scroll() {
+      Column({ space: SP.M }) {
+        DragHandle()
+        Text('TLS 证书校验设置').fontSize(FS.HEAD).fontWeight(FontWeight.Bold)
+          .fontColor(this.t().text1).width('100%')
+        Text('默认信任内置公共根 CA，严格校验证书链与主机名。连接自签或内网反代 HTTPS 时，导入其根证书或自签证书 PEM；证书 Pin 作为额外身份约束。')
+          .fontSize(FS.MICRO).fontColor(this.t().text3).width('100%').lineHeight(18)
+
+        Column({ space: SP.S }) {
+          Row({ space: SP.S }) {
+            Column({ space: 2 }) {
+              Text('自定义根 CA').fontSize(FS.BODY).fontColor(this.t().text1)
+              Text(this.tlsCaLabel).fontSize(FS.MICRO).fontColor(this.t().text3)
+            }
+            .layoutWeight(1).alignItems(HorizontalAlign.Start)
+            Button('导入 PEM').height(36).padding({ left: SP.M, right: SP.M })
+              .fontSize(FS.CAP).fontColor(this.t().onBrand).backgroundColor(this.t().brand)
+              .borderRadius(RD.CTRL)
+              .onClick(() => { this.importCaFile(); })
+            if (this.tlsCaPem.length > 0) {
+              Button('清除').height(36).padding({ left: SP.M, right: SP.M })
+                .fontSize(FS.CAP).fontColor(this.t().text1).backgroundColor(this.t().glassFill)
+                .borderRadius(RD.CTRL)
+                .onClick(() => { this.tlsCaPem = ''; this.tlsCaLabel = '未导入'; })
+            }
+          }
+          .width('100%')
+
+          Text('HTTPS 登录/控制仅支持单张 <=8000 字节 PEM；原生视频流支持多证书 bundle')
+            .fontSize(FS.MICRO).fontColor(this.t().text3).width('100%').lineHeight(16)
+
+          Text('证书 Pin（SHA-256 hex，64 位；留空表示不固定）')
+            .fontSize(FS.CAP).fontColor(this.t().text2).width('100%')
+          TextInput({ text: this.tlsPinDraft, placeholder: '证书 DER 或 SPKI DER 的 SHA-256' })
+            .height(44).padding({ left: SP.M, right: SP.M })
+            .backgroundColor(this.t().glassFill).borderRadius(RD.CTRL)
+            .fontSize(FS.MICRO).fontColor(this.t().text1)
+            .placeholderColor(this.t().text3)
+            .onChange((v: string) => { this.tlsPinDraft = v; })
+
+          Row({ space: SP.M }) {
+            Toggle({ type: ToggleType.Switch, isOn: this.tlsAllowSelfSigned })
+              .selectedColor(this.t().danger)
+              .attributeModifier(TOGGLE_GLASS)
+              .onChange((v: boolean) => { this.tlsAllowSelfSigned = v; })
+            Column({ space: 2 }) {
+              Text('允许自签 / 不校验证书链（仅原生视频流）').fontSize(FS.BODY).fontColor(this.t().text1)
+              Text('不安全降级：HTTPS 登录仍需导入 CA；原生流跳过校验有中间人风险')
+                .fontSize(FS.MICRO).fontColor(this.t().danger)
+            }
+            .layoutWeight(1).alignItems(HorizontalAlign.Start)
+          }
+          .width('100%')
+
+          Row({ space: SP.S }) {
+            Button('取消').layoutWeight(1).height(TAP_MIN)
+              .fontColor(this.t().text1).backgroundColor(this.t().glassFill).borderRadius(RD.FULL)
+              .onClick(() => { this.sheet = ''; })
+            Button('保存设置').layoutWeight(1).height(TAP_MIN)
+              .fontColor(this.t().onBrand).backgroundColor(this.t().brand).borderRadius(RD.FULL)
+              .onClick(() => { this.saveTlsSettings(); })
+          }
+          .width('100%')
+        }
+        .width('100%')
+      }
+      .width('100%').padding(SP.XL)
+      .backgroundColor(this.t().glassFillStrong).borderRadius(RD.SHEET)
+      .backgroundBlurStyle(blurStyle(GlassLevel.REGULAR))
+      .border({ width: 0.5, color: this.t().rimLight })
+    }
+    .width('100%').constraintSize({ maxHeight: '78%' })
+    .scrollBar(BarState.Off)
   }
 
   @Builder
@@ -822,6 +1014,7 @@ struct Connect {
           Column({ space: SP.M }) {
             this.savedServers()
             this.addressCard()
+            this.tlsCard()
             this.modeCard()
 
             Row({ space: SP.M }) {
@@ -881,6 +1074,7 @@ struct Connect {
             if (this.sheet === 'save') { this.sheetSave(); }
             if (this.sheet === 'edit') { this.sheetEdit(); }
             if (this.sheet === 'del') { this.sheetDelete(); }
+            if (this.sheet === 'tls') { this.sheetTls(); }
           }
           .width('calc(100% - 32vp)')
           .margin({ bottom: 40 })

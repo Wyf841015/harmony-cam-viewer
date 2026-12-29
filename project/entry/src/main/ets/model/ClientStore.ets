@@ -59,6 +59,19 @@ export class ClientStore {
   async getProtocol(): Promise<string> { return this.get(PrefKey.PROTOCOL, 'auto'); }
   async setProtocol(v: string): Promise<void> { await this.put(PrefKey.PROTOCOL, v); }
 
+  /* TLS 信任锚设置。CA PEM 与 pin 是公开信任信息，可与其它偏好一起存放；
+     不存密码，也不存任何私钥。 */
+  async getTlsCaPem(): Promise<string> { return this.get(PrefKey.TLS_CA_PEM, ''); }
+  async setTlsCaPem(v: string): Promise<void> { await this.put(PrefKey.TLS_CA_PEM, v); }
+  async getTlsCertPin(): Promise<string> { return this.get(PrefKey.TLS_CERT_PIN, ''); }
+  async setTlsCertPin(v: string): Promise<void> { await this.put(PrefKey.TLS_CERT_PIN, v); }
+  async getTlsAllowSelfSigned(): Promise<boolean> {
+    return (await this.get(PrefKey.TLS_ALLOW_SELF_SIGNED, '0')) === '1';
+  }
+  async setTlsAllowSelfSigned(v: boolean): Promise<void> {
+    await this.put(PrefKey.TLS_ALLOW_SELF_SIGNED, v ? '1' : '0');
+  }
+
   /**
    * 最近连接：按地址去重，新的排前面，最多 8 条。
    * 只存 host/proto/name，绝不写密码；密码仍在 DeviceStore 的加密记录里，

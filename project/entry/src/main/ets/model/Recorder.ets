@@ -17,6 +17,11 @@ import { Log } from '../common/Log';
 
 const TAG: string = 'Recorder';
 
+/** 单段录像体积上限：256MB（2Mbps 约 18 分钟），避免 cacheDir / 相册配额被长录打满 */
+const MAX_RECORD_BYTES: number = 256 * 1024 * 1024;
+/** 单段录像时长上限：30 分钟，低码率下也防止无限录 */
+const MAX_RECORD_MS: number = 30 * 60 * 1000;
+
 /** 开始录像的结果 */
 export interface RecStart {
   ok: boolean;
@@ -59,6 +64,7 @@ export class Recorder {
   /** 首块数据到达时刻，用于把落盘文件的 fMP4 头部时长改成真实录像时长 */
   private startedAtMs: number = 0;
   private active: boolean = false;
+  private saving: boolean = false;
   private firstChunk: boolean = false;
   private headerDone: boolean = false;
   private headBuf: ArrayBuffer = new ArrayBuffer(0);
@@ -76,6 +82,10 @@ export class Recorder {
 
   isRecording(): boolean {
     return this.active;
+  }
+
+  isSaving(): boolean {
+    return this.saving;
   }
 
   /** 开始录像。拿到第一块数据才算成功 */
@@ -131,7 +141,7 @@ export class Recorder {
       expectDataType: http.HttpDataType.ARRAY_BUFFER,
       connectTimeout: 8000,
       readTimeout: 0,                 // 0 = 不限，视频流是长连接
-      maxLimit: 512 * 1024 * 1024,    // 单段上限 512MB（2Mbps 约 35 分钟）
+      maxLimit: MAX_RECORD_BYTES + 8 * 1024 * 1024,  // 留 8MB 余量，由本层先主动收尾并保存
       usingCache: false
     };
 
@@ -159,7 +169,9 @@ export class Recorder {
       this.cleanup();
       return { ok: false, reason: reason };
     }
-    Log.info(TAG, '开始录像 -> ' + url);
+    /* URL 可能带 ?token= 凭据，日志只记路径，避免 token 落盘 */
+    const safeUrl: string = url.split('?')[0];
+    Log.info(TAG, '开始录像 -> ' + safeUrl);
     return { ok: true, reason: '' };
   }
 
@@ -227,21 +239,35 @@ export class Recorder {
     this.pending.push(buf);
     this.pendingBytes += buf.byteLength;
     this.bytes += buf.byteLength;
+    /* 主动收尾而不是等系统报 2300063 后卡住：到上限立即断流，
+       上层 onAbort 会自动保存已录部分，避免用户以为还在录。 */
+    if (this.bytes >= MAX_RECORD_BYTES) {
+      this.abortWith('达到单段录像上限（256MB）');
+      return;
+    }
+    if (this.startedAtMs > 0 && Date.now() - this.startedAtMs >= MAX_RECORD_MS) {
+      this.abortWith('达到单段录像时长上限（30 分钟）');
+      return;
+    }
     /* 落盘明显跟不上网络时不能无限吃内存：停掉收流，但保留 active，
        让用户点「停止录像」时仍能把已录部分存进相册 */
     if (this.pendingBytes > 32 * 1024 * 1024) {
-      if (this.failReason.length === 0) {
-        this.failReason = '本地写入太慢，录像已中断';
-        Log.warn(TAG, this.failReason);
-        this.closeStream();
-        if (!this.notified) {
-          this.notified = true;
-          this.onAbort(this.failReason);
-        }
-      }
+      this.abortWith('本地写入太慢，录像已中断');
       return;
     }
     this.pumpWrite();
+  }
+
+  /** 一次性中断：只提示一次，保留已落盘内容供 stop() 保存 */
+  private abortWith(reason: string): void {
+    if (this.failReason.length > 0) { return; }
+    this.failReason = reason;
+    Log.warn(TAG, reason);
+    this.closeStream();
+    if (!this.notified) {
+      this.notified = true;
+      this.onAbort(reason);
+    }
   }
 
   /** 串行异步写；同一时刻只有一个 write 在飞，保证 mp4 分片顺序正确 */
@@ -284,7 +310,11 @@ export class Recorder {
     if (!this.active) {
       return { ok: false, reason: '当前没有在录像' };
     }
+    if (this.saving) {
+      return { ok: false, reason: '正在保存上一段录像' };
+    }
     this.active = false;
+    this.saving = true;
     this.closeStream();
     await this.flushPending();   // 队列里的最后几块必须先落盘，否则 mp4 尾部缺失
     this.closeFile();
@@ -303,14 +333,17 @@ export class Recorder {
     this.cachePath = '';
 
     if (ctx === null || cache.length === 0) {
+      this.saving = false;
       return { ok: false, reason: '录像上下文已丢失' };
     }
     if (size < 4096) {
       removeTemp(cache);
+      this.saving = false;
       return { ok: false, reason: this.failReason.length > 0 ? this.failReason : '没有收到视频数据' };
     }
     const saved: SaveResult = await saveToGallery(ctx, cache, true);
     removeTemp(cache);
+    this.saving = false;
     if (saved.ok) {
       Log.info(TAG, '录像已保存（' + size + ' 字节）');
     } else {
@@ -366,6 +399,8 @@ export class Recorder {
   }
 
   destroy(): void {
+    /* 正在保存时绝不能删临时文件，否则用户白录 */
+    if (this.saving) { return; }
     this.cleanup();
   }
 }

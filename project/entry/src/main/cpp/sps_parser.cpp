@@ -19,9 +19,10 @@ public:
     }
     uint32_t ue() {
         int zeros = 0;
-        while (bit() == 0 && zeros < 32) ++zeros;
-        uint32_t v = (1u << zeros) - 1;
-        if (zeros > 0) v += bits(zeros);
+        while (bit() == 0 && zeros < 31) ++zeros;
+        // 1u << 32 是未定义行为；zeros >= 31 时饱和处理，避免畸形 SPS 触发 UB
+        uint32_t v = (zeros >= 31) ? 0xFFFFFFFFu : ((1u << zeros) - 1);
+        if (zeros > 0 && zeros < 31) v += bits(zeros);
         return v;
     }
     int se() {

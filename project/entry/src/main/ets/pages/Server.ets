@@ -9,6 +9,7 @@ import { preferences } from '@kit.ArkData';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { promptAction } from '@kit.ArkUI';
 import { connection, mdns } from '@kit.NetworkKit';
+import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { AppTheme, themeOf, ThemeStore, SP, RD, FS, TAP_MIN, MOTION, ON_IMAGE } from '../common/Theme';
 import { GlassLevel, blurStyle } from '../common/Glass';
 import { AppIcon } from '../components/Icon';
@@ -177,15 +178,27 @@ struct Server {
     } catch (e) {
       // 偏好读取失败不影响启动，密码走下面的加密存储
     }
-    /* 密码不再明文落盘：由 SecretStore 做 AES-GCM，首次自动生成 */
+    /* 密码不再明文落盘：由 SecretStore 做 AES-GCM，首次自动生成。
+       load 是异步的：必须在结果落地后同步 configure 服务端，否则 UI 显示的密码
+       与 HTTP/RTSP 实际鉴权密码会不一致（真机 2026-12-27 复现）。 */
+    const applyPwd = (p: string): void => {
+      this.pwd = p;
+      this.server.configure(p);
+      this.rtsp.configure(p);
+    };
     SecretStore.load(ctx, 'pwd').then((p: string) => {
       if (p.length === 0) {
-        this.pwd = this.randomPwd();
-        SecretStore.save(ctx, 'pwd', this.pwd).catch(() => {});
+        const np: string = this.randomPwd();
+        applyPwd(np);
+        SecretStore.save(ctx, 'pwd', np).catch(() => {});
       } else {
-        this.pwd = p;
+        applyPwd(p);
       }
-    }).catch(() => { this.pwd = this.randomPwd(); });
+    }).catch(() => {
+      const np: string = this.randomPwd();
+      applyPwd(np);
+      SecretStore.save(ctx, 'pwd', np).catch(() => {});
+    });
     this.lensInfo = this.cam.probeLens(ctx);
     this.refreshSizes();
     this.refreshIps();
@@ -195,6 +208,8 @@ struct Server {
     this.rtsp.configure(this.pwd.length > 0 ? this.pwd : '123456');
     /* RTSP 在线数并入 /api/state，让对端控制台看到全通道连接数 */
     this.server.rtspStats = (): RtspStats => { return this.rtsp.stats(); };
+    /* RTSP PLAY 时立即请求 IDR，新客户端接入无需等下一个 GOP */
+    this.rtsp.onForceIdr = (): void => { this.encoder.forceIdr(); };
     /* 本机网卡 IP 供 Host 头校验：用户用局域网 IP 打开控制台时 Host 是这些地址，
        不能被当成 DNS rebinding 拦掉（对齐 Android isAllowedHost） */
     /* POST /api/adaptive 后立即把新码率作用到运行中的编码器 */
@@ -311,6 +326,13 @@ struct Server {
         return true;
       },
       forceIdr: (): boolean => this.encoder.forceIdr(),
+      setPaused: (on: boolean): boolean => {
+        this.paused = on;
+        this.cam.setEncodingEnabled(!on);
+        this.encodingPausedForIdle = false;
+        this.idleSinceMs = 0;
+        return true;
+      },
       setJpegQuality: (v: number): boolean => { this.cam.jpegQuality = v; return true; },
       getJpegQuality: (): number => this.cam.jpegQuality,
       snapshot: (): Record<string, Object> => {
@@ -498,7 +520,7 @@ struct Server {
 
   /** 无人观看超过 10s 时停相机编码输出（保留本地预览），有人接入自动恢复 */
   private refreshIdlePower(): void {
-    if (!this.running) { return; }
+    if (!this.running || this.paused) { return; }
     const httpClients: number = this.server.clientCount();
     const rtspClients: number = this.rtsp.stats().clients;
     if (httpClients + rtspClients > 0) {
@@ -547,9 +569,14 @@ struct Server {
   }
 
   private randomPwd(): string {
+    const rand: cryptoFramework.Random = cryptoFramework.createRandom();
     let s: string = '';
-    for (let i = 0; i < 6; i++) {
-      s += Math.floor(Math.random() * 10).toString();
+    while (s.length < 6) {
+      const b: Uint8Array = rand.generateRandomSync(8).data;
+      for (let i = 0; i < b.length && s.length < 6; i++) {
+        // 拒绝模偏差：丢弃 >= 250 的字节，保证 0~9 均匀
+        if (b[i] < 250) { s += (b[i] % 10).toString(); }
+      }
     }
     return s;
   }

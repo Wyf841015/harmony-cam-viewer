@@ -5,6 +5,7 @@ import { preferences } from '@kit.ArkData';
 import { emitter } from '@kit.BasicServicesKit';
 import { ThemeStore } from '../common/Theme';
 import { DeeplinkCache } from '../common/Constants';
+import { TlsSettings } from '../model/TlsSettings';
 
 const TAG = 'CamStream';
 
@@ -12,6 +13,8 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(0x0000, TAG, 'Ability onCreate');
     ThemeStore.init(this.context);
+    /* 启动即加载内置公共根 CA + 用户 TLS 设置，保证任何 TLS 连接前策略已生效 */
+    TlsSettings.init(this.context).catch(() => {});
     this.consumeDeeplink(want);
   }
 

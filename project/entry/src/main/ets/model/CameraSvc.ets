@@ -248,9 +248,15 @@ export class CameraSvc {
    */
   private onJpegArrival(receiver: image.ImageReceiver): void {
     const now: number = Date.now();
-    if (now - this.jpegLastMs < 500) { return; }
-    if (this.onJpegFrame === null) { return; }
+    /* 真机 2026-12-27 复现「画面一直卡在第一帧」：
+       ImageReceiver 的 maxImages=4，节流期若直接 return、不 readNextImage() 排空队列，
+       4 帧填满后相机就停止触发 imageArrival，JPEG 帧源永久停在第一帧。
+       因此每次 imageArrival 都必须取帧；节流只跳过编码，并立即 release 归还缓冲。 */
     receiver.readNextImage().then((nextImage: image.Image) => {
+      if (this.onJpegFrame === null || now - this.jpegLastMs < 500) {
+        nextImage.release().catch(() => {});
+        return;
+      }
       this.jpegLastMs = now;
       this.encodeJpegFrame(nextImage).then((buf: ArrayBuffer | null) => {
         if (buf !== null && this.onJpegFrame !== null) {

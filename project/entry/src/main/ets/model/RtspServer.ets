@@ -15,7 +15,7 @@ import { Log } from '../common/Log';
 import { NetConst } from '../common/Constants';
 import { H264Frame } from './NativeEncoder';
 import { Fmp4Muxer } from './Fmp4Muxer';
-import { bufToStr, strToBuf } from './HttpUtil';
+import { bufToStr, strToBuf, utf8Bytes } from './HttpUtil';
 
 const TAG: string = 'RtspServer';
 
@@ -142,8 +142,12 @@ export interface RtspStats {
 }
 
 export class RtspServer {
+  private static readonly MAX_CONN_PENDING: number = 64;
   private tcpServer: socket.TCPSocketServer = socket.constructTCPSocketServerInstance();
   private sessions: RtspSession[] = [];
+  /** 每条 RTSP 连接未排空的 send() 次数，防死连接积压吃内存 */
+  private pendingByConn: Map<socket.TCPSocketConnection, number> =
+    new Map<socket.TCPSocketConnection, number>();
   private started: boolean = false;
   private pwd: string = '';
   private nextSessionId: number = 1;
@@ -209,22 +213,29 @@ export class RtspServer {
     this.asc = null;
   }
 
+  /** PLAY 时请求编码器立即产出 IDR，新客户端不必等下一个 GOP */
+  onForceIdr: (() => void) | null = null;
+
   async start(): Promise<boolean> {
     if (this.started) { return true; }
+    // 每次 start 用新的监听实例，stop() close() 后旧实例不保证可复用
+    this.tcpServer = socket.constructTCPSocketServerInstance();
+    const onConnect = (conn: socket.TCPSocketConnection): void => {
+      if (this.sessions.length >= MAX_CLIENTS) {
+        conn.close().catch(() => {});
+        return;
+      }
+      this.handleClient(conn);
+    };
+    this.tcpServer.on('connect', onConnect);
     try {
       await this.tcpServer.listen({ address: '0.0.0.0', port: NetConst.RTSP_PORT });
       this.started = true;
-      this.tcpServer.on('connect', (conn: socket.TCPSocketConnection) => {
-        if (this.sessions.length >= MAX_CLIENTS) {
-          conn.close().catch(() => {});
-          return;
-        }
-        this.handleClient(conn);
-      });
       this.sweepTimer = setInterval(() => { this.sweepIdle(); }, 30000);
       Log.info(TAG, 'RTSP 服务已启动 :' + NetConst.RTSP_PORT);
       return true;
     } catch (e) {
+      this.tcpServer.off('connect');
       Log.error(TAG, 'RTSP listen 失败: ' + JSON.stringify(e));
       return false;
     }
@@ -237,6 +248,8 @@ export class RtspServer {
     try { this.tcpServer.off('connect'); } catch (e) {}
     const all: RtspSession[] = this.sessions.slice();
     this.sessions = [];
+    this.pendingByConn.clear();
+    this.sendChains.clear();
     for (const s of all) {
       s.playing = false;
       try { await s.udp?.close(); } catch (e) {}
@@ -294,6 +307,11 @@ export class RtspServer {
 
     for (const s of this.sessions) {
       if (!s.playing) { continue; }
+      if ((this.pendingByConn.get(s.conn) ?? 0) > RtspServer.MAX_CONN_PENDING) {
+        Log.warn(TAG, 'RTSP 会话积压超过上限，回收 id=' + s.id);
+        this.dropSession(s);
+        continue;
+      }
       s.lastActivityMs = Date.now();
       // 新客户端中途接入 / 参数集丢包：IDR 前补一次 SPS/PPS
       if (hasIdr && !hasParams && this.spsB64.length > 0) {
@@ -319,6 +337,10 @@ export class RtspServer {
     this.lastAudioMs = now;
     for (const s of this.sessions) {
       if (!s.playing || !s.audioSetup) { continue; }
+      if ((this.pendingByConn.get(s.conn) ?? 0) > RtspServer.MAX_CONN_PENDING) {
+        this.dropSession(s);
+        continue;
+      }
       const rtp: ArrayBuffer = this.buildAudioRtp(s, au);
       if (s.tcpInterleaved) {
         this.enqueue(s.conn, this.wrapInterleaved(s.audioChannel, rtp));
@@ -470,7 +492,10 @@ export class RtspServer {
           s.playing = true;
           s.requestedPause = false;
           s.lastActivityMs = Date.now();
-          // 新客户端接入立即催一个 IDR：让编码器下个 GOP 从关键帧开始
+          // 新客户端 PLAY 立即催一个 IDR：让新接入者不必等下一个 GOP
+          if (this.onForceIdr !== null) {
+            try { this.onForceIdr(); } catch (e) { Log.warn(TAG, '强制 IDR 失败'); }
+          }
           this.reply(conn, 200, 'OK', cseq, '', ['Session: ' + s.id, 'Range: npt=0.000-']);
           Log.info(TAG, 'PLAY id=' + s.id);
         }
@@ -511,17 +536,32 @@ export class RtspServer {
     const head: string = 'RTSP/1.0 ' + status + ' ' + reason + '\r\n' +
       'CSeq: ' + cseq + '\r\n' + 'Server: CamStream/1.0\r\n' +
       extra.map((h: string) => h + '\r\n').join('') +
-      'Content-Length: ' + body.length + '\r\n\r\n';
+      'Content-Length: ' + utf8Bytes(body) + '\r\n\r\n';
     this.enqueue(conn, strToBuf(head + body));
   }
 
   /** 同一连接上的 RTSP 响应与 interleaved RTP 必须串行，否则字节交错 */
   private enqueue(conn: socket.TCPSocketConnection, data: ArrayBuffer): void {
     // session.sendChain 只在存在时用；响应阶段还没有 session，用连接级弱映射
+    this.pendingByConn.set(conn, (this.pendingByConn.get(conn) ?? 0) + 1);
+    const dec = (): void => {
+      const n: number = (this.pendingByConn.get(conn) ?? 1) - 1;
+      if (n > 0) { this.pendingByConn.set(conn, n); } else { this.pendingByConn.delete(conn); }
+    };
     let chain: Promise<void> = this.sendChains.get(conn) ?? Promise.resolve();
     chain = chain.then(() => {
       return conn.send({ data: data });
-    }).then(() => {}).catch(() => {});
+    }).then(() => {
+      dec();
+    }).catch(() => {
+      dec();
+      /* 发送失败必须立刻回收会话：原来吞掉异常，死连接的 lastActivityMs
+         又被每帧刷新，会话会永远留在 sessions 里吃内存。 */
+      for (const s of this.sessions) {
+        if (s.conn === conn) { this.dropSession(s); break; }
+      }
+      this.sendChains.delete(conn);
+    });
     this.sendChains.set(conn, chain);
   }
 
@@ -549,15 +589,21 @@ export class RtspServer {
     };
     if (tcpMode) {
       const ch: string = paramAfter(lower, 'interleaved');
-      base.rtpChannel = ch.length > 0 ? Number(ch) : 0;
-      base.audioChannel = base.rtpChannel + 2;
+      const chNum: number = ch.length > 0 ? Number(ch) : 0;
+      // interleaved 通道占 2 个（RTP+RTCP），且必须是 0~254 的整数，否则
+      // wrapInterleaved 写入单字节 channel 会截断、音频通道溢出 255
+      if (!isFinite(chNum) || chNum < 0 || chNum > 254 || Math.floor(chNum) !== chNum) {
+        return null;
+      }
+      base.rtpChannel = chNum;
+      base.audioChannel = chNum + 2;
       Log.info(TAG, 'SETUP TCP interleaved channel=' + base.rtpChannel);
       return base;
     }
     const cp: string = paramAfter(lower, 'client_port');
     if (cp.length === 0) { return null; }
     const rtpPort: number = Number(cp);
-    if (!(rtpPort > 0 && rtpPort < 65535)) { return null; }
+    if (!(rtpPort > 0 && rtpPort <= 65535)) { return null; }
     base.clientRtpPort = rtpPort;
     base.clientRtcpPort = rtpPort + 1;
     const udp: socket.UDPSocket = socket.constructUDPSocketInstance();
@@ -574,12 +620,18 @@ export class RtspServer {
     return base;
   }
 
+  private dropSession(s: RtspSession): void {
+    this.removeSession(s);
+    s.conn.close().catch(() => {});
+  }
+
   private removeSession(s: RtspSession): void {
     const i: number = this.sessions.indexOf(s);
     if (i >= 0) { this.sessions.splice(i, 1); }
     s.playing = false;
     if (s.udp !== null) { s.udp.close().catch(() => {}); s.udp = null; }
     this.sendChains.delete(s.conn);
+    this.pendingByConn.delete(s.conn);
     Log.info(TAG, '会话移除 id=' + s.id);
   }
 
@@ -589,7 +641,7 @@ export class RtspServer {
     for (const s of this.sessions) {
       if (now - s.lastActivityMs > SESSION_IDLE_MS) { dead.push(s); }
     }
-    for (const s of dead) { this.removeSession(s); s.conn.close().catch(() => {}); }
+    for (const s of dead) { this.dropSession(s); }
     if (dead.length > 0) { Log.info(TAG, '巡检清理 ' + dead.length + ' 个僵尸会话'); }
   }
 

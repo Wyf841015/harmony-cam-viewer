@@ -124,6 +124,10 @@ bool AacEncoder::start(int sampleRate, int channels, int bitrate, AacEncodedCall
                              : OH_AudioChannelLayout::CH_LAYOUT_STEREO));
   // 每 20ms 一帧：采样率 * 0.02；单声道 S16LE
   impl_->frameBytes = static_cast<size_t>(sampleRate * 0.02) * channels * sizeof(int16_t);
+  if (impl_->frameBytes == 0) {
+    LOGE("invalid frameBytes (sampleRate=%{public}d, channels=%{public}d)", sampleRate, channels);
+    return false;
+  }
   impl_->sampleRate = sampleRate;
   impl_->channels = channels;
   OH_AVFormat_SetIntValue(format, OH_MD_KEY_MAX_INPUT_SIZE,

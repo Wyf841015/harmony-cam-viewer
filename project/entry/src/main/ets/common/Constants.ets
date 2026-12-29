@@ -20,6 +20,10 @@ export class PrefKey {
   static readonly PROTOCOL: string = 'protocol';
   /** 最近连接（host|proto|name|time 的 JSON 数组），与「我的服务器」分开存 */
   static readonly RECENT: string = 'recent';
+  /** TLS 信任设置：自定义 CA PEM、证书/SPKI SHA-256 pin、显式不安全降级开关 */
+  static readonly TLS_CA_PEM: string = 'tls_ca_pem';
+  static readonly TLS_CERT_PIN: string = 'tls_cert_pin';
+  static readonly TLS_ALLOW_SELF_SIGNED: string = 'tls_allow_self_signed';
 }
 
 /**

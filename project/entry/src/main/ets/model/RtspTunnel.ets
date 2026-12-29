@@ -13,6 +13,7 @@
  * 所有写 GET 的字节（含 200 头）都走每条隧道一条的 Promise 串行链，禁止并发 send。
  */
 import { socket } from '@kit.NetworkKit';
+import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { Log } from '../common/Log';
 import { NetConst } from '../common/Constants';
 
@@ -29,8 +30,15 @@ const TUNNEL_IDLE_MS: number = 90000;
 const SWEEP_INTERVAL_MS: number = 30000;
 /** POST 早于 GET 时最多缓存的请求数，防占位隧道无限吃内存 */
 const MAX_PENDING_POSTS: number = 64;
+/** 单次 POST body 上限：RTSP 请求（含 SDP）通常 < 4KB，超限直接拒绝防内存放大 */
+const MAX_POST_BODY_BYTES: number = 64 * 1024;
 /** 单次 send 上限，沿用 HTTP 层的分片常量 */
 const CHUNK: number = NetConst.CHUNK;
+
+/** 单条隧道发往 GET 的未排空写次数上限（对端死亡但 send 不报错时防积压） */
+const MAX_CLIENT_PENDING_WRITES: number = 32;
+/** 单条隧道写上游的未排空写次数上限（死上游时防 Promise 链积压） */
+const MAX_UPSTREAM_PENDING_WRITES: number = 32;
 
 /** sid 只允许 1~64 位字母数字与 _ - */
 const SID_RE: RegExp = /^[A-Za-z0-9_-]{1,64}$/;
@@ -51,8 +59,12 @@ interface Tunnel {
   upstreamConnecting: boolean;
   /** 写 GET 的串行 Promise 链：200 头与上游字节必须按序，禁止并发 send */
   sendChain: Promise<void>;
+  /** 发往 GET 的未排空写次数（超过上限说明对端死亡或严重拥塞） */
+  clientPending: number;
   /** 写上游的串行 Promise 链：多条 POST 不能并发写 */
   upstreamChain: Promise<void>;
+  /** 发往上游的未排空写次数 */
+  upstreamPending: number;
   /** POST 早于 GET（或上游仍在连接）时缓存，连上后冲刷 */
   pendingPosts: ArrayBuffer[];
   lastActivityMs: number;
@@ -120,6 +132,9 @@ export class RtspTunnel {
   /** 全局空闲巡检 timer id，-1 表示未启动 */
   private sweepTimer: number = -1;
 
+  /** 隧道关闭回调：让上层清理按 sid 记录的真实观看者 IP（close 事件不可靠时兜底） */
+  onTunnelClosed: ((sid: string) => void) | null = null;
+
   constructor() { }
 
   // ───────────────────── GET：接管响应通道 ─────────────────────
@@ -129,10 +144,11 @@ export class RtspTunnel {
    * 8554 吐出的字节持续裸写回 client。本函数立即返回，后续走事件回调。
    * client 的 'close'/'error' 会关掉整条隧道（含上游）。
    */
-  acceptGet(client: socket.TCPSocketConnection, sid: string, headBytes: ArrayBuffer): void {
+  acceptGet(client: socket.TCPSocketConnection, sid: string, headBytes: ArrayBuffer): boolean {
     if (!validSid(sid)) {
       Log.warn(TAG, 'GET sid 非法，拒绝: ' + sid.substring(0, 16));
-      return;
+      client.close().catch(() => { });
+      return false;
     }
     let found: Tunnel | undefined = this.tunnels.get(sid);
     if (found !== undefined && found.closed) {
@@ -143,7 +159,8 @@ export class RtspTunnel {
     if (found === undefined) {
       if (this.tunnels.size >= MAX_TUNNELS) {
         Log.warn(TAG, '隧道数已达上限 ' + MAX_TUNNELS + '，拒绝 GET ' + sid.substring(0, 8));
-        return;
+        client.close().catch(() => { });
+        return false;
       }
       tunnel = this.newTunnel(sid);
       this.tunnels.set(sid, tunnel);
@@ -174,6 +191,7 @@ export class RtspTunnel {
 
     // GET 到达才建上游；POST 先到的请求会在连上后统一冲刷
     this.connectUpstream(tunnel);
+    return true;
   }
 
   // ───────────────────── POST：注入请求 ─────────────────────
@@ -185,6 +203,10 @@ export class RtspTunnel {
   acceptPost(sid: string, body: ArrayBuffer, isBase64: boolean): boolean {
     if (!validSid(sid)) {
       Log.warn(TAG, 'POST sid 非法，拒绝: ' + sid.substring(0, 16));
+      return false;
+    }
+    if (body.byteLength > MAX_POST_BODY_BYTES) {
+      Log.warn(TAG, 'POST body 超过 ' + MAX_POST_BODY_BYTES + ' 字节，拒绝');
       return false;
     }
     let found: Tunnel | undefined = this.tunnels.get(sid);
@@ -233,14 +255,10 @@ export class RtspTunnel {
    * Cookie 鉴权，此处防的是「同权限用户互相顶掉会话」。
    */
   newSessionId(): string {
-    const t: number = Date.now();
+    const b: Uint8Array = cryptoFramework.createRandom().generateRandomSync(16).data;
     let s: string = '';
-    for (let i = 0; i < 32; i++) {
-      /* 每 4 bit 取一段时间戳做 XOR 混合：既避免同毫秒 PRNG 撞车，
-         又不会像除法取位那样在高位全变 0（32 hex 全是随机 + 时间熵） */
-      const rnd: number = Math.floor(Math.random() * 16);
-      const tmix: number = Math.floor(t / Math.pow(2, (i % 24) * 4)) % 16;
-      s += (rnd ^ tmix).toString(16);
+    for (let i = 0; i < b.length; i++) {
+      s += (b[i] >>> 4).toString(16) + (b[i] & 0x0F).toString(16);
     }
     return s;
   }
@@ -278,7 +296,9 @@ export class RtspTunnel {
       upstream: null,
       upstreamConnecting: false,
       sendChain: Promise.resolve(),
+      clientPending: 0,
       upstreamChain: Promise.resolve(),
+      upstreamPending: 0,
       pendingPosts: [],
       lastActivityMs: Date.now(),
       closed: false,
@@ -300,8 +320,10 @@ export class RtspTunnel {
 
     // 上游有数据 = 隧道活着：刷新空闲计时，并沿串行链写回 GET
     up.on('message', (value: socket.SocketMessageInfo) => {
+      if (t.closed || typeof value.message === 'string' ||
+        value.message === null || value.message === undefined) { return; }
       const msg: ArrayBuffer = value.message as ArrayBuffer;
-      if (t.closed || msg === null || msg === undefined || msg.byteLength === 0) { return; }
+      if (msg.byteLength === 0) { return; }
       this.touch(t);
       this.enqueueToClient(t, msg);
     });
@@ -344,9 +366,21 @@ export class RtspTunnel {
   private enqueueToClient(t: Tunnel, data: ArrayBuffer): void {
     if (t.closed || data.byteLength === 0 || t.client === null) { return; }
     const client: socket.TCPSocketConnection = t.client;
+    t.clientPending++;
+    if (t.clientPending > MAX_CLIENT_PENDING_WRITES) {
+      Log.warn(TAG, 'GET 通道积压 ' + t.clientPending + ' 次写，关闭隧道 ' + t.sid.substring(0, 8));
+      this.closeTunnel(t);
+      return;
+    }
     t.sendChain = t.sendChain
       .then(() => this.writeChunksToClient(client, data))
-      .catch(() => { });
+      .then(() => { t.clientPending--; })
+      .catch(() => {
+        t.clientPending--;
+        /* 写 GET 失败说明对端已死：必须主动关隧道。否则上游持续吐流会不断
+           touch() 刷新空闲计时，sendChain 无限积压吃内存且隧道永不回收。 */
+        this.closeTunnel(t);
+      });
   }
 
   private writeChunksToClient(client: socket.TCPSocketConnection, buf: ArrayBuffer): Promise<void> {
@@ -363,13 +397,23 @@ export class RtspTunnel {
     return step();
   }
 
-  /** 写上游同样串行，避免多条 POST 的字节交错 */
+  /** 写上游同样串行，避免多条 POST 的字节交错；失败或积压超限时关隧道 */
   private enqueueToUpstream(t: Tunnel, data: ArrayBuffer): void {
     if (t.closed || data.byteLength === 0 || t.upstream === null) { return; }
     const up: socket.TCPSocket = t.upstream;
+    t.upstreamPending++;
+    if (t.upstreamPending > MAX_UPSTREAM_PENDING_WRITES) {
+      Log.warn(TAG, '上游通道积压 ' + t.upstreamPending + ' 次写，关闭隧道 ' + t.sid.substring(0, 8));
+      this.closeTunnel(t);
+      return;
+    }
     t.upstreamChain = t.upstreamChain
       .then(() => this.writeChunksToUpstream(up, data))
-      .catch(() => { });
+      .then(() => { t.upstreamPending--; })
+      .catch(() => {
+        t.upstreamPending--;
+        this.closeTunnel(t);
+      });
   }
 
   private writeChunksToUpstream(up: socket.TCPSocket, buf: ArrayBuffer): Promise<void> {
@@ -406,6 +450,9 @@ export class RtspTunnel {
 
     t.pendingPosts = [];
     Log.info(TAG, '隧道已关闭 ' + t.sid.substring(0, 8) + '，剩余 ' + this.tunnels.size);
+    if (this.onTunnelClosed !== null) {
+      try { this.onTunnelClosed(t.sid); } catch (e) { Log.warn(TAG, 'tunnel closed hook failed'); }
+    }
   }
 
   /** 巡检 timer 延迟到首条隧道时启动，随对象存活，shutdown 时统一清掉 */

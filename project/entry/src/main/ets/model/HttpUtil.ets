@@ -8,6 +8,7 @@ import { HttpRequest } from './CamState';
 
 /** ArrayBuffer → UTF-8 字符串 */
 export function bufToStr(buf: ArrayBuffer): string {
+  if (buf.byteLength === 0) { return ''; }
   const dec: util.TextDecoder = util.TextDecoder.create('utf-8');
   // decodeWithStream 自 API 9 起废弃，替代 decodeToString（API 11+，compatible=12 可用）
   return dec.decodeToString(new Uint8Array(buf));
@@ -15,6 +16,9 @@ export function bufToStr(buf: ArrayBuffer): string {
 
 /** 字符串 → UTF-8 ArrayBuffer */
 export function strToBuf(s: string): ArrayBuffer {
+  // 真机 API 26 上 TextEncoder.encodeInto('') 返回 undefined，空 body 会抛
+  // "Cannot read property buffer of undefined"，导致 RTSP 401/OPTIONS 无响应
+  if (s.length === 0) { return new ArrayBuffer(0); }
   const enc: util.TextEncoder = new util.TextEncoder();
   return enc.encodeInto(s).buffer as ArrayBuffer;
 }
@@ -70,6 +74,16 @@ export function queryParam(query: string, key: string): string {
     }
   }
   return '';
+}
+
+/** query 串里是否显式带了某个键（区别于值为空） */
+export function hasQueryParam(query: string, key: string): boolean {
+  const pairs: string[] = query.split('&');
+  for (let i = 0; i < pairs.length; i++) {
+    const eq: number = pairs[i].indexOf('=');
+    if (eq > 0 && pairs[i].substring(0, eq) === key) { return true; }
+  }
+  return false;
 }
 
 /** 从 Cookie 头里取指定键值 */

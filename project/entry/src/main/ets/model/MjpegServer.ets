@@ -1,14 +1,57 @@
 import { socket } from '@kit.NetworkKit';
+import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { Log } from '../common/Log';
 import { NetConst } from '../common/Constants';
 import { CamState, makeCamState, HttpRequest, SupportedRes, ConnEntry } from './CamState';
 import {
-  parseRequest, bufToStr, strToBuf, buildResponse, jsonResponse,
-  unauthorizedResponse, buildMjpegPart, queryParam, cookieValue
+  parseRequest, bufToStr, strToBuf, utf8Bytes, buildResponse, jsonResponse,
+  unauthorizedResponse, buildMjpegPart, queryParam, hasQueryParam, cookieValue
 } from './HttpUtil';
 import { RtspTunnel } from './RtspTunnel';
 
 const TAG: string = 'MjpegServer';
+
+/** 表单 POST 请求体跨 TCP message 累积状态 */
+interface PendingFormBody {
+  req: HttpRequest;
+  need: number;
+  buf: Uint8Array;
+}
+
+/** 会话 Cookie 有效期（12 小时；比原先 24 小时收敛，且远低于安卓端 7 天） */
+const COOKIE_MAX_AGE_SEC: number = 12 * 3600;
+/** 登录/改密失败限流：与 Android AuthManager 对齐（10 次后锁 5 分钟） */
+const MAX_LOGIN_FAILS: number = 10;
+const LOGIN_LOCKOUT_MS: number = 5 * 60 * 1000;
+const MAX_FAIL_SOURCES: number = 64;
+
+interface LoginFailBucket {
+  count: number;
+  lockUntil: number;
+}
+
+interface LoginAttempt {
+  ok: boolean;
+  limited: boolean;
+  retryAfterMs: number;
+}
+
+/** ?token= 仅允许在观看类只读路径与一次性换票页出现，禁止用于控制 API */
+function isTokenQueryAllowed(path: string): boolean {
+  return path === '/' || path === '/login' ||
+    path === '/video' || path === '/stream.mjpeg' ||
+    path === '/stream.mp4' || path === '/fmp4' ||
+    path === '/stream.h264' || path === '/h264' ||
+    path === '/snapshot.jpg' || path === '/snapshot' ||
+    path === '/rtsp' || path === '/rtsp-tunnel';
+}
+
+/** IPv4-mapped IPv6 归一，避免 ::ffff:192.168.1.2 与 192.168.1.2 被算成两个人 */
+function normalizeIp(ip: string): string {
+  const lower: string = ip.toLowerCase();
+  if (lower.startsWith('::ffff:')) { return lower.substring(7); }
+  return lower;
+}
 
 /**
  * 长流并发上限，与 Android 侧 MAX_STREAMS 对齐（8）。
@@ -20,11 +63,65 @@ const TAG: string = 'MjpegServer';
  * 只拦真正的长流，不拦 /snapshot.jpg 这类单帧请求。
  */
 const MAX_STREAMS: number = 8;
+/** 单个 HTTP 请求头最大字节数，防慢速/恶意客户端只发半截头撑爆内存 */
+const MAX_HEADER_BYTES: number = 16 * 1024;
 /** 长流类路径判定（与 Android isLongStream 一致） */
 function isLongStreamPath(path: string): boolean {
   return path === '/video' || path === '/stream.mjpeg' ||
     path === '/stream.mp4' || path === '/fmp4' ||
     path === '/stream.h264' || path === '/h264';
+}
+
+/** 密码学随机字节（token / 临时密码不可由 Math.random 或密码内容推导） */
+function secureRandomBytes(len: number): Uint8Array {
+  return cryptoFramework.createRandom().generateRandomSync(len).data;
+}
+
+/** 生成 32 位十六进制随机 token（16 字节 CSPRNG） */
+function secureToken(): string {
+  const b: Uint8Array = secureRandomBytes(16);
+  let s: string = '';
+  for (let i = 0; i < b.length; i++) {
+    s += (b[i] >>> 4).toString(16) + (b[i] & 0x0F).toString(16);
+  }
+  return 'cs' + s;
+}
+
+/** 生成 6 位数字密码：拒绝模偏差（丢弃 >= 250 的字节），避免 Math.random 可预测 */
+function secureNumericPassword(): string {
+  let s: string = '';
+  while (s.length < 6) {
+    const b: Uint8Array = secureRandomBytes(8);
+    for (let i = 0; i < b.length && s.length < 6; i++) {
+      if (b[i] < 250) { s += (b[i] % 10).toString(); }
+    }
+  }
+  return s;
+}
+
+/** 仅当参数存在且为有限数值时返回该值，避免 Number('') === 0 误设参数 */
+function finiteParam(raw: string): number {
+  if (raw.length === 0) { return NaN; }
+  const v: number = Number(raw);
+  return isFinite(v) ? v : NaN;
+}
+
+/** 在原始字节流里找 HTTP 头结束符 \r\n\r\n，返回其后第一个 body 字节的偏移 */
+function findHeaderEnd(bytes: Uint8Array): number {
+  for (let i = 0; i + 3 < bytes.length; i++) {
+    if (bytes[i] === 13 && bytes[i + 1] === 10 && bytes[i + 2] === 13 && bytes[i + 3] === 10) {
+      return i + 4;
+    }
+  }
+  return -1;
+}
+
+/** SocketMessageInfo.message 统一取原始字节（可能是 ArrayBuffer 或 string） */
+function messageBytes(value: socket.SocketMessageInfo): Uint8Array {
+  if (typeof value.message === 'string') {
+    return new Uint8Array(strToBuf(value.message));
+  }
+  return new Uint8Array(value.message as ArrayBuffer);
 }
 
 /** RTSP 通道统计（由 Server 页注入，避免 MjpegServer 反向依赖 RtspServer） */
@@ -54,12 +151,16 @@ background:#1668dc;color:#fff;font-size:16px;font-weight:600;cursor:pointer}butt
 <div><input type="password" id="pwd" placeholder="访问密码" autofocus>
 <div class="err" id="err"></div><button id="go">登录观看</button></div></div>
 <script>
-/* 和 Android 端一致：POST /api/login?pwd=xxx，密码走 query 不上 body —— 
-   原生 HTTP 层只需解析请求行，不必缓冲 form body。 */
+/* 密码走 POST body（application/x-www-form-urlencoded），不进 URL / 代理日志；
+   服务端仍兼容 ?pwd= 查询参数，供旧 Android 客户端使用。 */
 function login(){
   var v=document.getElementById('pwd').value;
   if(!v){return;}
-  fetch('/api/login?pwd='+encodeURIComponent(v),{method:'POST'}).then(function(r){
+  fetch('/api/login',{
+    method:'POST',
+    headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:'pwd='+encodeURIComponent(v)
+  }).then(function(r){
     if(r.ok){location.reload();}else{document.getElementById('err').textContent='密码错误，请重试';}
   }).catch(function(){document.getElementById('err').textContent='连接失败';});
 }
@@ -112,6 +213,7 @@ export interface CamControl {
   setRtsp: (on: boolean) => boolean;
   setPassword: (pwd: string) => boolean;
   forceIdr: () => boolean;
+  setPaused: (on: boolean) => boolean;
   setJpegQuality: (v: number) => boolean;
   getJpegQuality: () => number;
   snapshot: () => Record<string, Object>;
@@ -131,6 +233,59 @@ export class MjpegServer {
 
   private pwd: string = '123456';
   private token: string = '';
+  /** 按来源分桶的登录/改密失败计数，防 6 位数字密码被在线爆破 */
+  private loginFails: Map<string, LoginFailBucket> = new Map<string, LoginFailBucket>();
+
+  private static cookieHeader(token: string): string {
+    return 'Set-Cookie: camtoken=' + token + '; Path=/; Max-Age=' + COOKIE_MAX_AGE_SEC +
+      '; HttpOnly; SameSite=Lax\r\n';
+  }
+
+  private failBucket(source: string): LoginFailBucket {
+    let b: LoginFailBucket | undefined = this.loginFails.get(source);
+    if (b !== undefined) { return b; }
+    if (this.loginFails.size >= MAX_FAIL_SOURCES) {
+      let oldestKey: string = '';
+      let oldestUntil: number = Number.MAX_SAFE_INTEGER;
+      this.loginFails.forEach((v: LoginFailBucket, k: string) => {
+        if (v.lockUntil < oldestUntil) { oldestUntil = v.lockUntil; oldestKey = k; }
+      });
+      if (oldestKey.length > 0) { this.loginFails.delete(oldestKey); }
+    }
+    b = { count: 0, lockUntil: 0 };
+    this.loginFails.set(source, b);
+    return b;
+  }
+
+  /**
+   * 原子登录判定（单线程 JS 内「检查冷却 → 校密码 → 记账」不可被打断，避免 TOCTOU）。
+   * /api/login 与 /api/password 的旧密码校验共用同一把限流桶。
+   */
+  private tryLogin(pwd: string, source: string): LoginAttempt {
+    const b: LoginFailBucket = this.failBucket(source);
+    const now: number = Date.now();
+    const wait: number = b.lockUntil - now;
+    if (wait > 0) { return { ok: false, limited: true, retryAfterMs: wait }; }
+    if (pwd.length > 0 && pwd === this.pwd) {
+      this.loginFails.delete(source);
+      return { ok: true, limited: false, retryAfterMs: 0 };
+    }
+    b.count++;
+    let penalty: number = 0;
+    if (b.count >= MAX_LOGIN_FAILS) {
+      penalty = LOGIN_LOCKOUT_MS;
+      b.lockUntil = now + penalty;
+    } else if (b.count >= 3) {
+      penalty = Math.min(30000, 500 << Math.min(6, b.count - 3));
+      b.lockUntil = now + penalty;
+    }
+    return { ok: false, limited: false, retryAfterMs: penalty };
+  }
+
+  private sourceOf(client: socket.TCPSocketConnection): string {
+    const meta: ConnEntry | undefined = this.connMeta.get(client);
+    return meta !== undefined && meta.ip.length > 0 ? meta.ip : 'default';
+  }
 
   /** fMP4 流：init 段 + 最近若干媒体分片，新客户端连上先补 init 再追分片 */
   private mp4Init: ArrayBuffer = new ArrayBuffer(0);
@@ -152,6 +307,9 @@ export class MjpegServer {
   private reapTimer: number = -1;
   /** MJPEG 长连接（/video），用于区分「正在看画面的人」和短轮询连接 */
   private mjpegClients: socket.TCPSocketConnection[] = [];
+  /** MJPEG 每连接的推帧 timer，连接摘除时必须同步清理（close 事件不可靠） */
+  private streamTimers: Map<socket.TCPSocketConnection, number> =
+    new Map<socket.TCPSocketConnection, number>();
 
   /**
    * 裸 H.264 长连接（/h264、/stream.h264）。
@@ -210,22 +368,33 @@ export class MjpegServer {
   /** 相机控制回调 */
   control: CamControl | null = null;
 
-  constructor() { }
+  constructor() {
+    /* 隧道因空闲巡检/上游断开关闭时 client 'close' 事件可能不可靠，
+       用显式回调兜底清理 tunnelViewers / clientToSid，避免观看人数只涨不落。 */
+    this.tunnel.onTunnelClosed = (sid: string): void => {
+      this.tunnelViewers.delete(sid);
+      this.clientToSid.forEach((v: string, k: socket.TCPSocketConnection) => {
+        if (v === sid) { this.clientToSid.delete(k); }
+      });
+    };
+  }
 
   configure(pwd: string): void {
     this.pwd = pwd;
-    // token 必须由密码**内容**决定，不能只看长度 —— 原来 '123456' 和 'abcdef'
-    // 会算出同一个 token，等于任何人都能猜出来。FNV-1a 32 位，局域网够用。
-    let h: number = 2166136261;
-    for (let i = 0; i < pwd.length; i++) {
-      h ^= pwd.charCodeAt(i);
-      h = Math.imul(h, 16777619) >>> 0;
-    }
-    this.token = 'cs' + h.toString(36) + 'x';
+    /* token 与密码内容解耦：改用 CSPRNG 随机 16 字节，避免 6 位数字密码
+       由 FNV-1a 确定性推导而被离线爆破（见 CODE_REVIEW_REPORT 阻断项 2）。 */
+    this.token = secureToken();
   }
 
   async start(): Promise<boolean> {
     if (this.started) { return true; }
+    // 每次 start 用新的监听实例：stop() 里 close() 释放端口后旧实例不保证可复用
+    this.tcpServer = socket.constructTCPSocketServerInstance();
+    // 先注册 connect 回调再 listen：否则 listen 成功到注册之间到达的连接会丢失
+    const onConnect = (client: socket.TCPSocketConnection): void => {
+      this.handleClient(client);
+    };
+    this.tcpServer.on('connect', onConnect);
     try {
       const addr: socket.NetAddress = { address: '0.0.0.0', port: NetConst.HTTP_PORT };
       await this.tcpServer.listen(addr);
@@ -233,13 +402,11 @@ export class MjpegServer {
       this.startMs = Date.now();
       this.startReapSweep();
     } catch (e) {
+      this.tcpServer.off('connect');
       Log.error(TAG, 'listen 失败: ' + JSON.stringify(e));
       return false;
     }
 
-    this.tcpServer.on('connect', (client: socket.TCPSocketConnection) => {
-      this.handleClient(client);
-    });
     Log.info(TAG, 'HTTP 服务已启动 :' + NetConst.HTTP_PORT);
     return true;
   }
@@ -427,10 +594,11 @@ export class MjpegServer {
     tunnelViewers: Map<string, string>): number {
     const people: Set<string> = new Set<string>();
     let unknownCount: number = 0;
-    const addIp = (ip: string): void => {
-      if (ip.length === 0 || ip === 'LAN' || ip === 'unknown') {
+    const addIp = (rawIp: string): void => {
+      const ip: string = normalizeIp(rawIp);
+      if (ip.length === 0 || ip === 'lan' || ip === 'unknown') {
         unknownCount++;
-      } else if (ip !== '127.0.0.1' && ip !== '::1' && ip !== '::ffff:127.0.0.1') {
+      } else if (ip !== '127.0.0.1' && ip !== '::1') {
         people.add(ip);
       }
     };
@@ -440,9 +608,9 @@ export class MjpegServer {
     for (let i = 0; i < rtspPeerIps.length; i++) { addIp(rtspPeerIps[i]); }
     // 隧道按真实 IP 归并
     const tunnelIps: Set<string> = new Set<string>();
-    tunnelViewers.forEach((ip: string) => { tunnelIps.add(ip.length > 0 ? ip : 'unknown'); });
+    tunnelViewers.forEach((ip: string) => { tunnelIps.add(normalizeIp(ip.length > 0 ? ip : 'unknown')); });
     tunnelIps.forEach((ip: string) => {
-      if (ip === 'unknown') { unknownCount++; } else { people.add(ip); }
+      if (ip === 'unknown' || ip === 'lan' || ip.length === 0) { unknownCount++; } else { people.add(ip); }
     });
     return people.size + unknownCount;
   }
@@ -525,15 +693,17 @@ export class MjpegServer {
     if (buf.byteLength === 0) { return; }
     const prev: Promise<void> | undefined = this.sendChains.get(client);
     /* 卡链检测：死连接的 client.send Promise 永不 resolve（真机 2026-11-25 实测：
-       close/error 事件都不触发、send 不报错）。记录链的起止时间，巡检时
-       「已开始但超过 15s 未结束」即判定对端死亡并回收。 */
-    const startedAt: number = this.chainStartMs.get(client) ?? 0;
-    const doneAt: number = this.chainDoneMs.get(client) ?? 0;
-    if (startedAt <= doneAt) { this.chainStartMs.set(client, Date.now()); }
+       close/error 事件都不触发、send 不报错）。在链真正开始写时记录 startedAt、
+       完成时记录 doneAt，巡检时「已开始但超过 15s 未结束」即判定对端死亡并回收。 */
     this.pendingSends.set(client, (this.pendingSends.get(client) ?? 0) + 1);
     const chain: Promise<void> = (prev !== undefined ? prev : Promise.resolve())
-      .then(() => this.writeChunks(client, buf))
       .then(() => {
+        if (this.clients.indexOf(client) < 0) { return; }
+        this.chainStartMs.set(client, Date.now());
+        return this.writeChunks(client, buf);
+      })
+      .then(() => {
+        if (this.clients.indexOf(client) < 0) { return; }
         this.chainDoneMs.set(client, Date.now());
         this.pendingSends.set(client, Math.max(0, (this.pendingSends.get(client) ?? 1) - 1));
       })
@@ -592,6 +762,11 @@ export class MjpegServer {
     this.chainStartMs.delete(client);
     this.chainDoneMs.delete(client);
     this.pendingSends.delete(client);
+    const timer: number | undefined = this.streamTimers.get(client);
+    if (timer !== undefined) {
+      clearInterval(timer);
+      this.streamTimers.delete(client);
+    }
     // T1：隧道 GET 关闭 → 清掉该 sid 的观看者记录（否则人数虚高不回落）
     const tsid: string | undefined = this.clientToSid.get(client);
     if (tsid !== undefined) { this.tunnelViewers.delete(tsid); this.clientToSid.delete(client); }
@@ -603,7 +778,10 @@ export class MjpegServer {
     const step = (): Promise<void> => {
       if (off >= view.byteLength) { return Promise.resolve(); }
       const end: number = Math.min(off + NetConst.CHUNK, view.byteLength);
-      const chunk: Uint8Array = view.subarray(off, end);
+      /* 必须复制成独立 ArrayBuffer：subarray().buffer 指向的是整段底层缓冲，
+         会造成每片都从 0 开始重发整个 buf，直接损坏 fMP4/H.264 码流。 */
+      const chunk: Uint8Array = new Uint8Array(end - off);
+      chunk.set(view.subarray(off, end));
       off = end;
       return client.send({ data: chunk.buffer as ArrayBuffer }).then(() => step());
     };
@@ -618,10 +796,28 @@ export class MjpegServer {
     if (this.reapTimer >= 0) { clearInterval(this.reapTimer); this.reapTimer = -1; }
     this.tunnelViewers.clear();
     this.clientToSid.clear();
+    this.streamTimers.forEach((timer: number) => { clearInterval(timer); });
+    this.streamTimers.clear();
+    this.mp4Clients = [];
+    this.mjpegClients = [];
+    this.h264Clients = [];
+    this.mp4NeedKey.clear();
+    this.h264NeedKey.clear();
+    this.sendChains.clear();
+    this.pendingSends.clear();
+    this.chainStartMs.clear();
+    this.chainDoneMs.clear();
+    this.connMeta.clear();
+    this.lastPostBase64.clear();
+    this.mp4Segments = [];
+    this.loginFails.clear();
     for (let i = 0; i < this.clients.length; i++) {
       try { await this.clients[i].close(); } catch (e) { }
     }
     this.clients = [];
+    // 必须释放监听 socket：只 off('connect') 不 close() 会导致 8080 端口不释放，
+    // 重启推流时 listen 报 Address already in use。
+    try { await this.tcpServer.close(); } catch (e) { }
     this.started = false;
     Log.info(TAG, 'HTTP 服务已停止');
   }
@@ -633,41 +829,99 @@ export class MjpegServer {
 
     // 一个连接可能先发 HTTP 请求。请求头读到 \r\n\r\n 后解析。
     // 视频流连接（/video）切成长连接：持续推帧，不关闭。
-    let buffer: string = '';
+    // 请求头/体按原始字节累积解析：header 可能跨多条 message，body 含二进制
+    // （POST /rtsp 的 base64 原始字节），不能先 UTF-8 解码再按字符偏移切片。
+    let rawBuf: Uint8Array = new Uint8Array(0);
     let isStream: boolean = false;
     let streamTimer: number = -1;
     /* T1：POST /rtsp 的 sid。POST 头解析后 body 是原始字节，可能在同一 message
        也可能在下一条 message —— 用这个变量记住「下一个 message 是隧道 body」。 */
     let tunnelPostSid: string = '';
+    /* 表单 POST 请求体（如 /api/login 的 pwd=xxx）：按 Content-Length 累积，
+       避免请求体与请求头分 TCP 段到达时丢密码。 */
+    let formBody: PendingFormBody | null = null;
+    const MAX_FORM_BODY: number = 4 * 1024;
+
+    const complete = (req: HttpRequest, bodyText: string): void => {
+      isStream = this.dispatch(client, req, bodyText);
+      if (isStream) {
+        /* 真机 2026-11-26 修复：只有 MJPEG 路径才注册 mjpegClients + 66ms 推帧 timer。
+           /h264、/stream.mp4 同样是长连接（isStream=true），但各自有独立的推帧路径
+           （pushH264AnnexB / pushMp4Segment）。此前这里无条件 pushOneFrame，
+           会把 MJPEG 的 --camstreamframe boundary + JPEG 字节塞进 H.264/fMP4 客户端 ——
+           抓 /stream.h264 开头能看到 "67 64 00 32 ... --camstreamframe" 污染。 */
+        const isMjpeg: boolean = (req.path === '/video' || req.path === '/stream.mjpeg');
+        if (isMjpeg) {
+          this.mjpegClients.push(client);
+          // 推一帧立即开始；之后用 timer 按 ~15fps 推
+          this.pushOneFrame(client);
+          streamTimer = setInterval(() => {
+            this.pushOneFrame(client);
+          }, 66);
+          this.streamTimers.set(client, streamTimer);
+        }
+      } else {
+        /* 响应头里已经声明 Connection: close。如果这里立刻 close，还没真正
+           写进 socket 的响应会被截断 —— 客户端只看到"空响应"（curl 000）。
+           先让发送队列排空（无链时给 150ms 缓冲）再关闭。 */
+        const pending: Promise<void> | undefined = this.sendChains.get(client);
+        const flushed: Promise<void> = pending !== undefined
+          ? pending
+          : new Promise<void>((resolve: () => void) => { setTimeout(() => { resolve(); }, 150); });
+        flushed.then(() => { client.close().catch(() => { }); })
+          .catch(() => { client.close().catch(() => { }); });
+      }
+    };
 
     client.on('message', (value: socket.SocketMessageInfo) => {
       /* T1：POST 隧道 body 走原始字节路径，绝不经过 bufToStr（会破坏
          base64 二进制边界）。每 POST 只有一次 body 注入，随即清空标记。 */
       if (tunnelPostSid.length > 0) {
-        const bodyBytes: ArrayBuffer = value.message as ArrayBuffer;
-        this.tunnel.acceptPost(tunnelPostSid, bodyBytes,
-          this.lastPostBase64.get(client) === true);
+        const bodyBytes: ArrayBuffer = messageBytes(value).buffer as ArrayBuffer;
+        if (bodyBytes.byteLength <= 64 * 1024) {
+          this.tunnel.acceptPost(tunnelPostSid, bodyBytes,
+            this.lastPostBase64.get(client) === true);
+        }
         this.lastPostBase64.delete(client);
         tunnelPostSid = '';
-        // POST 不回 HTTP 响应、保持连接等下一次请求（同一连接可能复用）
         return;
       }
       if (isStream) { return; }  // 流连接不再解析后续数据
-      buffer += bufToStr(value.message);
-      const headerEnd: number = buffer.indexOf('\r\n\r\n');
-      if (headerEnd < 0) { return; }
+      const msg: Uint8Array = messageBytes(value);
+      if (formBody !== null) {
+        const fb: PendingFormBody = formBody;
+        const bodyMerged: Uint8Array = new Uint8Array(fb.buf.byteLength + msg.byteLength);
+        bodyMerged.set(fb.buf, 0);
+        bodyMerged.set(msg, fb.buf.byteLength);
+        if (bodyMerged.byteLength < fb.need) {
+          fb.buf = bodyMerged;
+          return;
+        }
+        const bodyBytes: Uint8Array = new Uint8Array(fb.need);
+        bodyBytes.set(bodyMerged.subarray(0, fb.need));
+        formBody = null;
+        complete(fb.req, bufToStr(bodyBytes.buffer as ArrayBuffer));
+        return;
+      }
+      const merged: Uint8Array = new Uint8Array(rawBuf.byteLength + msg.byteLength);
+      merged.set(rawBuf, 0);
+      merged.set(msg, rawBuf.byteLength);
+      rawBuf = merged;
+      const headerEnd: number = findHeaderEnd(rawBuf);
+      if (headerEnd < 0) {
+        if (rawBuf.byteLength > MAX_HEADER_BYTES) {
+          Log.warn(TAG, '请求头超过 ' + MAX_HEADER_BYTES + ' 字节，回收连接');
+          this.reapClient(client);
+        }
+        return;
+      }
 
-      const raw: string = buffer.substring(0, headerEnd + 4);
-      const req: HttpRequest = parseRequest(raw);
-      /* T1：隧道 POST 的 body 必须从原始字节切出（buffer 经过 bufToStr，
-         二进制已损坏）。headerEnd 是字符串索引，ASCII 头里 1 字符=1 字节，
-         所以字节偏移与字符偏移一致；bodyStart = headerEnd + 4。 */
-      const bodyStartBytes: number = headerEnd + 4;
-      const rawBytes: ArrayBuffer = value.message as ArrayBuffer;
-      const bodyInSameMsg: ArrayBuffer =
-        rawBytes.byteLength > bodyStartBytes
-          ? rawBytes.slice(bodyStartBytes) : new ArrayBuffer(0);
-      buffer = '';
+      const headBytes: Uint8Array = new Uint8Array(headerEnd);
+      headBytes.set(rawBuf.subarray(0, headerEnd));
+      const req: HttpRequest = parseRequest(bufToStr(headBytes.buffer as ArrayBuffer));
+      const bodyInSameMsg: Uint8Array = new Uint8Array(rawBuf.byteLength - headerEnd);
+      bodyInSameMsg.set(rawBuf.subarray(headerEnd));
+      rawBuf = new Uint8Array(0);
 
       if (!this.connMeta.has(client)) {
         const meta: ConnEntry = {
@@ -704,18 +958,25 @@ export class MjpegServer {
             'Cache-Control: no-store\r\n' +
             'Pragma: no-cache\r\n' +
             'Connection: close\r\n\r\n');
-          this.tunnel.acceptGet(client, serverSid, head);
+          if (!this.tunnel.acceptGet(client, serverSid, head)) { return; }
           // 隧道 GET 的真实 IP → sid，供 T3 观看者去重（按真实 IP 归并）
           const meta: ConnEntry | undefined = this.connMeta.get(client);
           this.tunnelViewers.set(serverSid, meta !== undefined ? meta.ip : 'unknown');
           this.clientToSid.set(client, serverSid);
+          /* connMeta.ip 是异步取到的：GET 到达时可能还是空串，等地址回来后
+             回填真实 IP，避免同一个人的多条隧道被当成多个 unknown 计数。 */
+          client.getRemoteAddress().then((addr: socket.NetAddress) => {
+            if (this.clientToSid.get(client) === serverSid) {
+              this.tunnelViewers.set(serverSid, addr.address);
+            }
+          }).catch(() => {});
           return;  // 已交给 tunnel，不注册 MJPEG timer、不 close
         }
         if (req.method === 'POST') {
           const isB64: boolean = (req.headers['content-transfer-encoding'] ?? '')
             .toLowerCase().indexOf('base64') >= 0;
           if (bodyInSameMsg.byteLength > 0) {
-            this.tunnel.acceptPost(sid, bodyInSameMsg, isB64);
+            this.tunnel.acceptPost(sid, bodyInSameMsg.buffer as ArrayBuffer, isB64);
           } else {
             // body 在后续 message：记住 sid + base64，下一条 message 走原始字节路径
             tunnelPostSid = sid;
@@ -725,39 +986,28 @@ export class MjpegServer {
         }
       }
 
-      isStream = this.dispatch(client, req);
-      if (isStream) {
-        /* 真机 2026-11-26 修复：只有 MJPEG 路径才注册 mjpegClients + 66ms 推帧 timer。
-           /h264、/stream.mp4 同样是长连接（isStream=true），但各自有独立的推帧路径
-           （pushH264AnnexB / pushMp4Segment）。此前这里无条件 pushOneFrame，
-           会把 MJPEG 的 --camstreamframe boundary + JPEG 字节塞进 H.264/fMP4 客户端 ——
-           抓 /stream.h264 开头能看到 "67 64 00 32 ... --camstreamframe" 污染。 */
-        const isMjpeg: boolean = (req.path === '/video' || req.path === '/stream.mjpeg');
-        if (isMjpeg) {
-          this.mjpegClients.push(client);
-          // 推一帧立即开始；之后用 timer 按 ~15fps 推
-          this.pushOneFrame(client);
-          streamTimer = setInterval(() => {
-            this.pushOneFrame(client);
-          }, 66);
-          client.on('close', () => { if (streamTimer >= 0) { clearInterval(streamTimer); } });
+      /* 表单 POST（/api/login）：按 Content-Length 收齐请求体，
+         密码走 body 而不进 URL / 代理日志。旧客户端的 ?pwd= 查询参数仍兼容。 */
+      const cl: number = finiteParam(req.headers['content-length'] ?? '');
+      const isForm: boolean = req.method === 'POST' &&
+        (req.headers['content-type'] ?? '').toLowerCase().indexOf('application/x-www-form-urlencoded') >= 0 &&
+        cl === Math.floor(cl) && cl > 0 && cl <= MAX_FORM_BODY;
+      if (isForm) {
+        if (bodyInSameMsg.byteLength < cl) {
+          formBody = { req: req, need: cl, buf: bodyInSameMsg };
+          return;
         }
-      } else {
-        /* 响应头里已经声明 Connection: close。如果这里立刻 close，还没真正
-           写进 socket 的响应会被截断 —— 客户端只看到"空响应"（curl 000）。
-           先让发送队列排空（无链时给 150ms 缓冲）再关闭。 */
-        const pending: Promise<void> | undefined = this.sendChains.get(client);
-        const flushed: Promise<void> = pending !== undefined
-          ? pending
-          : new Promise<void>((resolve: () => void) => { setTimeout(() => { resolve(); }, 150); });
-        flushed.then(() => { client.close().catch(() => { }); })
-          .catch(() => { client.close().catch(() => { }); });
+        const bodyBytes: Uint8Array = new Uint8Array(cl);
+        bodyBytes.set(bodyInSameMsg.subarray(0, cl));
+        complete(req, bufToStr(bodyBytes.buffer as ArrayBuffer));
+        return;
       }
+      complete(req, '');
     });
   }
 
   /** 分发路由，返回 true 表示这是长连接（MJPEG 流） */
-  private dispatch(client: socket.TCPSocketConnection, req: HttpRequest): boolean {
+  private dispatch(client: socket.TCPSocketConnection, req: HttpRequest, body: string = ''): boolean {
     /* ① DNS rebinding 防护：回环连接但 Host 不是本机 → 403（对齐 Android L484） */
     if (this.hostRejected(client, req)) {
       client.send({ data: jsonResponse(403, 'Forbidden', '{"error":"forbidden host"}') }).catch(() => {});
@@ -859,8 +1109,9 @@ export class MjpegServer {
       const qt: string = queryParam(req.query, 'token');
       if (qt.length > 0 && this.token.length > 0 && qt === this.token) {
         const resp: string = 'HTTP/1.1 302 Found\r\nLocation: /?autostart=1\r\n' +
-          'Set-Cookie: camtoken=' + this.token + '; Path=/; Max-Age=86400; HttpOnly; SameSite=Lax\r\n' +
-          'Cache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n';
+          MjpegServer.cookieHeader(this.token) +
+          'Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n' +
+          'Content-Length: 0\r\nConnection: close\r\n\r\n';
         client.send({ data: strToBuf(resp) }).catch(() => {});
         return false;
       }
@@ -891,18 +1142,34 @@ export class MjpegServer {
       return false;
     }
     if (path === '/api/login') {
-      const pwd: string = req.method === 'POST'
-        ? this.parsePostPwd(req, '') : queryParam(req.query, 'pwd');
-      if (pwd === this.pwd) {
-        const body: string = '{"ok":true}';
-        const resp: string =
-          'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ' + body.length +
-          '\r\nSet-Cookie: camtoken=' + this.token + '; Path=/; Max-Age=86400\r\n' +
-          'Cache-Control: no-store\r\nConnection: close\r\n\r\n' + body;
-        client.send({ data: resp, encoding: 'utf-8' }).catch(() => {});
-      } else {
-        client.send({ data: jsonResponse(401, 'Unauthorized', '{"error":"wrong password"}') }).catch(() => {});
+      if (req.method !== 'POST') {
+        client.send({ data: jsonResponse(405, 'Method Not Allowed', '{"error":"use POST"}') }).catch(() => {});
+        return false;
       }
+      /* 原子限流：检查冷却 → 校密码 → 记账（对齐 Android AuthManager.tryLogin） */
+      const attempt: LoginAttempt = this.tryLogin(this.parsePostPwd(req, body), this.sourceOf(client));
+      if (attempt.limited) {
+        const sec: number = Math.ceil(attempt.retryAfterMs / 1000);
+        client.send({ data: buildResponse(429, 'Too Many Requests', 'application/json; charset=utf-8',
+          '{"error":"尝试过于频繁，请 ' + sec + ' 秒后再试","retryAfterMs":' + attempt.retryAfterMs + '}',
+          'Retry-After: ' + sec + '\r\n') }).catch(() => {});
+        return false;
+      }
+      if (!attempt.ok) {
+        const sec: number = Math.ceil(attempt.retryAfterMs / 1000);
+        const msg: string = attempt.retryAfterMs > 0
+          ? '{"error":"密码错误，' + sec + ' 秒后可再试","retryAfterMs":' + attempt.retryAfterMs + '}'
+          : '{"error":"wrong password"}';
+        client.send({ data: jsonResponse(attempt.retryAfterMs > 0 ? 429 : 401,
+          attempt.retryAfterMs > 0 ? 'Too Many Requests' : 'Unauthorized', msg) }).catch(() => {});
+        return false;
+      }
+      const respBody: string = '{"ok":true}';
+      const resp: string =
+        'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ' + utf8Bytes(respBody) +
+        '\r\n' + MjpegServer.cookieHeader(this.token) +
+        'Cache-Control: no-store\r\nConnection: close\r\n\r\n' + respBody;
+      client.send({ data: resp, encoding: 'utf-8' }).catch(() => {});
       return false;
     }
     if (path === '/api/state') {
@@ -1010,9 +1277,19 @@ export class MjpegServer {
       // 把 cookie 置为过期；下一轮轮询就会 401，等同登出。
       const body: string = '{"ok":true}';
       client.send({ data: 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ' +
-        body.length + '\r\nSet-Cookie: camtoken=; Path=/; Max-Age=0\r\n' +
+        body.length + '\r\nSet-Cookie: camtoken=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax\r\n' +
+        'Set-Cookie: camstream_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax\r\n' +
         'Cache-Control: no-store\r\nConnection: close\r\n\r\n' + body,
         encoding: 'utf-8' }).catch(() => {});
+      return false;
+    }
+
+    /* ══════════ 相机控制 API —— 与 Android 端逐一对齐 ══════════ */
+    // 遥控与连接明细必须认证：原来这里一个都没验 cookie，局域网里任何人
+    // POST 一下就能改焦、切前后摄、暂停别人的推流，GET /api/clients 还能读
+    // 全部客户端 IP 与 UA。Android 端这些接口都是要登录的。
+    if (!authed) {
+      client.send({ data: unauthorizedResponse() }).catch(() => {});
       return false;
     }
     if (path === '/api/clients') {
@@ -1021,27 +1298,20 @@ export class MjpegServer {
         JSON.stringify({ items: items, total: items.length })) }).catch(() => {});
       return false;
     }
-
-    /* ══════════ 相机控制 API —— 与 Android 端逐一对齐 ══════════ */
-    // 遥控必须认证：原来这里一个都没验 cookie，局域网里任何人 POST 一下
-    // 就能改焦、切前后摄、暂停别人的推流。Android 端这些接口都是要登录的。
-    if (!authed) {
-      client.send({ data: unauthorizedResponse() }).catch(() => {});
-      return false;
-    }
     const post: boolean = req.method === 'POST';
     const ctl: CamControl | null = this.control;
 
     if (path === '/api/switch-camera') {
       if (!post) { client.send({ data: jsonResponse(405, 'Method Not Allowed', '{"error":"use POST"}') }).catch(() => {}); return false; }
       const ok: boolean = ctl !== null ? ctl.switchCamera() : false;
-      this.frontCamera = !this.frontCamera;
+      // 只有切换成功才翻转状态；原来无论 ok 都翻转，失败时 /api/state 与实际镜头不符
+      if (ok) { this.frontCamera = !this.frontCamera; }
       client.send({ data: jsonResponse(200, 'OK',
         '{"ok":' + ok + ',"lens":"' + (this.frontCamera ? 'front' : 'back') + '"}') }).catch(() => {});
       return false;
     }
     if (path === '/api/zoom') {
-      const v: number = Number(queryParam(req.query, 'v'));
+      const v: number = finiteParam(queryParam(req.query, 'v'));
       if (!post || isNaN(v)) { client.send({ data: jsonResponse(400, 'Bad Request', '{"error":"need v"}') }).catch(() => {}); return false; }
       const ok: boolean = ctl !== null ? ctl.setZoom(v) : false;
       const snap: Record<string, Object> = ctl !== null ? ctl.snapshot() : {};
@@ -1071,7 +1341,7 @@ export class MjpegServer {
       return false;
     }
     if (path === '/api/exposure') {
-      const v: number = Number(queryParam(req.query, 'v'));
+      const v: number = finiteParam(queryParam(req.query, 'v'));
       if (!post || isNaN(v)) { client.send({ data: jsonResponse(400, 'Bad Request', '{"error":"need v"}') }).catch(() => {}); return false; }
       const ok: boolean = ctl !== null ? ctl.setExposure(v) : false;
       client.send({ data: jsonResponse(200, 'OK', '{"ok":' + ok + ',"exposure":' + v + '}') }).catch(() => {});
@@ -1085,9 +1355,24 @@ export class MjpegServer {
       return false;
     }
     if (path === '/api/pause' || path === '/api/stream') {
-      const on: boolean = queryParam(req.query, 'on') === '1' || queryParam(req.query, 'on') === 'true';
-      this.state.running = !on;
-      client.send({ data: jsonResponse(200, 'OK', '{"ok":true,"paused":' + on + '}') }).catch(() => {});
+      if (!post) {
+        client.send({ data: jsonResponse(405, 'Method Not Allowed', '{"error":"use POST"}') }).catch(() => {});
+        return false;
+      }
+      /* 对齐 Android：/api/stream 是「我要看流」，无参数表示开启流；
+         /api/pause 无参数表示不暂停；只有明确 on=1/true 或 enabled=1/true 才开启流。
+         注意 setPaused 与 setStreamEnabled 语义相反，不能把 on 直接透传。 */
+      const onRaw: string = queryParam(req.query, 'on');
+      const enabledRaw: string = queryParam(req.query, 'enabled');
+      const truthy: boolean = onRaw === '1' || onRaw.toLowerCase() === 'true'
+        || enabledRaw === '1' || enabledRaw.toLowerCase() === 'true';
+      const hasParam: boolean = hasQueryParam(req.query, 'on') || hasQueryParam(req.query, 'enabled');
+      const streamEnabled: boolean = truthy || (!hasParam && path === '/api/stream');
+      const paused: boolean = !streamEnabled;
+      const ok: boolean = ctl !== null ? ctl.setPaused(paused) : true;
+      if (ok) { this.state.running = streamEnabled; }
+      client.send({ data: jsonResponse(200, 'OK',
+        '{"ok":' + ok + ',"paused":' + paused + ',"streamEnabled":' + streamEnabled + '}') }).catch(() => {});
       return false;
     }
     if (path === '/api/mirror') {
@@ -1107,8 +1392,8 @@ export class MjpegServer {
 
     /* ───── 编码参数：真实作用到 OH_VideoEncoder，不再是空壳 ───── */
     if (path === '/api/bitrate') {
-      const v: number = Number(queryParam(req.query, 'v'));
-      if (!post || !isFinite(v) || v <= 0) {
+      const v: number = finiteParam(queryParam(req.query, 'v'));
+      if (!post || isNaN(v) || v <= 0) {
         client.send({ data: jsonResponse(400, 'Bad Request', '{"error":"need v"}') }).catch(() => {});
         return false;
       }
@@ -1133,8 +1418,8 @@ export class MjpegServer {
       return false;
     }
     if (path === '/api/gop') {
-      const v: number = Number(queryParam(req.query, 'v'));
-      if (!post || !isFinite(v) || v <= 0) {
+      const v: number = finiteParam(queryParam(req.query, 'v'));
+      if (!post || isNaN(v) || v <= 0) {
         client.send({ data: jsonResponse(400, 'Bad Request', '{"error":"need v"}') }).catch(() => {});
         return false;
       }
@@ -1143,8 +1428,8 @@ export class MjpegServer {
       return false;
     }
     if (path === '/api/fps' || path === '/api/fixedfps') {
-      const v: number = Number(queryParam(req.query, 'v'));
-      if (!post || !isFinite(v) || v < 0) {
+      const v: number = finiteParam(queryParam(req.query, 'v'));
+      if (!post || isNaN(v) || v < 0) {
         client.send({ data: jsonResponse(400, 'Bad Request', '{"error":"need v"}') }).catch(() => {});
         return false;
       }
@@ -1154,9 +1439,9 @@ export class MjpegServer {
       return false;
     }
     if (path === '/api/resolution' || path === '/api/cycle-resolution') {
-      let w: number = Number(queryParam(req.query, 'w'));
-      let h: number = Number(queryParam(req.query, 'h'));
-      if (!post || !isFinite(w) || !isFinite(h) || w <= 0 || h <= 0) {
+      const w: number = finiteParam(queryParam(req.query, 'w'));
+      const h: number = finiteParam(queryParam(req.query, 'h'));
+      if (!post || isNaN(w) || isNaN(h) || w <= 0 || h <= 0) {
         client.send({ data: jsonResponse(400, 'Bad Request', '{"error":"need w and h"}') }).catch(() => {});
         return false;
       }
@@ -1180,25 +1465,54 @@ export class MjpegServer {
       return false;
     }
     if (path === '/api/password' || path === '/api/reset') {
-      let pwd: string = queryParam(req.query, 'pwd');
-      if (path === '/api/reset') {
-        pwd = '';
-        for (let i = 0; i < 6; i++) { pwd += Math.floor(Math.random() * 10).toString(); }
-      }
-      if (!post || pwd.length < 4) {
-        client.send({ data: jsonResponse(400, 'Bad Request', '{"error":"pwd too short"}') }).catch(() => {});
+      if (!post) {
+        client.send({ data: jsonResponse(405, 'Method Not Allowed', '{"error":"use POST"}') }).catch(() => {});
         return false;
       }
-      const ok: boolean = ctl !== null ? ctl.setPassword(pwd) : false;
-      if (ok) { this.configure(pwd); }
-      client.send({ data: jsonResponse(200, 'OK',
-        '{"ok":' + ok + ',"password":"' + (path === '/api/reset' ? pwd : '******') + '"}') }).catch(() => {});
+      const isReset: boolean = path === '/api/reset';
+      let newPwd: string = '';
+      if (isReset) {
+        newPwd = secureNumericPassword();
+      } else if (hasQueryParam(req.query, 'old') || hasQueryParam(req.query, 'new')) {
+        /* 对齐 Android /api/password?old=&new= 与本端 CamApi.changePassword：
+           旧密码校验复用 tryLogin 原子限流入口，防止已登录会话无冷却爆破旧密码。 */
+        const attempt: LoginAttempt = this.tryLogin(queryParam(req.query, 'old'), this.sourceOf(client));
+        if (attempt.limited || !attempt.ok) {
+          const sec: number = Math.ceil(attempt.retryAfterMs / 1000);
+          const status: number = (attempt.limited || attempt.retryAfterMs > 0) ? 429 : 401;
+          const reason: string = status === 429 ? 'Too Many Requests' : 'Unauthorized';
+          const msg: string = attempt.retryAfterMs > 0
+            ? '{"error":"旧密码不正确，' + sec + ' 秒后可再试","retryAfterMs":' + attempt.retryAfterMs + '}'
+            : '{"error":"旧密码不正确"}';
+          client.send({ data: buildResponse(status, reason, 'application/json; charset=utf-8', msg,
+            attempt.retryAfterMs > 0 ? 'Retry-After: ' + sec + '\r\n' : '') }).catch(() => {});
+          return false;
+        }
+        newPwd = queryParam(req.query, 'new').trim();
+      } else {
+        /* 兼容早期本端格式 /api/password?pwd=<new>（已通过鉴权门） */
+        newPwd = queryParam(req.query, 'pwd').trim();
+      }
+      if (newPwd.length < 4 || newPwd.length > 64) {
+        client.send({ data: jsonResponse(400, 'Bad Request', '{"error":"pwd too short or too long"}') }).catch(() => {});
+        return false;
+      }
+      /* ctl.setPassword 会统一 configure HTTP + RTSP 并加密持久化；成功后 token 已轮换 */
+      const ok: boolean = ctl !== null ? ctl.setPassword(newPwd) : false;
+      if (ctl === null) { this.configure(newPwd); }
+      const outBody: string = isReset
+        ? '{"ok":true,"pwd":"' + newPwd + '","password":"' + newPwd + '"}'
+        : '{"ok":true,"msg":"密码已修改，其他设备需重新登录"}';
+      const resp: string = 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ' +
+        utf8Bytes(outBody) + '\r\n' + MjpegServer.cookieHeader(this.token) +
+        'Cache-Control: no-store\r\nConnection: close\r\n\r\n' + outBody;
+      client.send({ data: resp, encoding: 'utf-8' }).catch(() => {});
       return false;
     }
     if (path === '/api/feedback') {
       // 客户端上报解码 fps；低于阈值自动降一档码率，对齐安卓自适应策略
-      const fps: number = Number(queryParam(req.query, 'fps'));
-      if (post && isFinite(fps) && fps > 0 && fps < 20 && ctl !== null) {
+      const fps: number = finiteParam(queryParam(req.query, 'fps'));
+      if (post && !isNaN(fps) && fps > 0 && fps < 20 && ctl !== null) {
         const snapFps: Object = ctl.snapshot()['bitrate'] ?? 2000;
         const cur: number = Number(snapFps);
         if (cur > 800) { ctl.setBitrate(Math.max(800, Math.floor(cur * 0.75))); }
@@ -1215,18 +1529,18 @@ export class MjpegServer {
     /* ══════════ T4：控制 API 收尾 ══════════ */
     if (path === '/api/clients/clear') {
       /* 服务端不持久化连接历史（connMeta 只存在线会话），所以「清空」= 断开
-         所有在线观看连接并清元数据。轮询/控制连接不动，只清视频观看者。 */
+         所有在线观看连接并清这些连接自己的元数据。轮询/控制连接与隧道的
+         connMeta 必须保留，否则后续 IP 归属、观看者去重和 Host 校验全错。 */
       if (!post) {
         client.send({ data: jsonResponse(405, 'Method Not Allowed', '{"error":"use POST"}') }).catch(() => {});
         return false;
       }
-      const cleared: number = this.connMeta.size;
-      const viewers: socket.TCPSocketConnection[] = this.mp4Clients.concat(this.mjpegClients);
+      const viewers: socket.TCPSocketConnection[] =
+        this.mp4Clients.concat(this.mjpegClients).concat(this.h264Clients);
+      const cleared: number = viewers.length;
       for (let i = 0; i < viewers.length; i++) {
-        try { viewers[i].close().catch(() => {}); } catch (e) { }
+        this.reapClient(viewers[i]);
       }
-      this.connMeta.clear();
-      this.tunnelViewers.clear();
       client.send({ data: jsonResponse(200, 'OK', '{"ok":true,"cleared":' + cleared + '}') }).catch(() => {});
       return false;
     }
@@ -1264,14 +1578,16 @@ export class MjpegServer {
     const unsupportedReasons: Record<string, string> = {
       '/api/awb': '鸿蒙 CameraKit 无手动白平衡稳定接口',
       '/api/manual': '鸿蒙 CameraKit 无手动 ISO/快门接口',
+      '/api/engine': '鸿蒙 CameraKit 无需 Camera2/CameraX 引擎切换',
       '/api/webrtc/enable': '鸿蒙无官方 WebRTC 栈（P2 暂缓）',
+      '/api/webrtc/config': '鸿蒙无官方 WebRTC 栈（P2 暂缓）',
       '/api/webrtc/offer': '鸿蒙无官方 WebRTC 栈（P2 暂缓）',
       '/api/webrtc/ice': '鸿蒙无官方 WebRTC 栈（P2 暂缓）',
       '/api/behavior': '两端均无运动侦测/行为分析能力'
     };
     const unsupportedPaths: string[] = [
-      '/api/awb', '/api/manual',
-      '/api/webrtc/enable', '/api/webrtc/offer', '/api/webrtc/ice',
+      '/api/awb', '/api/manual', '/api/engine',
+      '/api/webrtc/enable', '/api/webrtc/config', '/api/webrtc/offer', '/api/webrtc/ice',
       '/api/behavior'
     ];
     if (unsupportedPaths.indexOf(path) >= 0) {
@@ -1300,14 +1616,21 @@ export class MjpegServer {
    * 由 302 换成 Cookie 并跳到干净 URL（见 dispatch 里的 /login 处理）。
    */
   private checkAuth(req: HttpRequest): boolean {
+    if (this.token.length === 0) { return false; }
     const v: string = cookieValue(req.cookies, 'camtoken');
-    if (this.token.length > 0 && v === this.token) { return true; }
+    const legacy: string = cookieValue(req.cookies, 'camstream_token');
+    if (v === this.token || legacy === this.token) { return true; }
+    /* ?token= 只允许观看类只读路径与一次性换票；控制 API 必须带 Cookie，
+       降低 URL 泄漏后直接被拿去改密码/切镜头的风险（见 isTokenQueryAllowed） */
+    if (!isTokenQueryAllowed(req.path)) { return false; }
     const q: string = queryParam(req.query, 'token');
-    return q.length > 0 && this.token.length > 0 && q === this.token;
+    return q.length > 0 && q === this.token;
   }
 
   /** 推一帧 MJPEG：边界头 + JPEG + CRLF，走发送链（保证在 HTTP 响应头之后按序写出） */
   private pushOneFrame(client: socket.TCPSocketConnection): void {
+    // 已摘除的连接不再推帧（close 事件不可靠时 timer 可能被 reapClient 清理）
+    if (this.mjpegClients.indexOf(client) < 0) { return; }
     // /stream.mp4 的客户端在 mp4Clients 里，只收 H264 分片，不要给它塞 JPEG
     if (this.mp4Clients.indexOf(client) >= 0) { return; }
     // /api/pause?on=1 原来只改了状态位，帧照样在推 —— 必须在这里真正停下来，

@@ -9,6 +9,7 @@ import { saveSnapshot } from '../model/SnapshotUtil';
 import { Recorder } from '../model/Recorder';
 import { SaveResult } from '../model/GallerySaver';
 import { NativePlayerApi, PlayerProtocol } from '../model/NativePlayer';
+import { TlsSettings } from '../model/TlsSettings';
 import { Fmp4PlayerApi } from '../model/Fmp4Player';
 import { WebRtcPlayerApi, WebRtcState } from '../model/WebRtcPlayer';
 import webrtc, { VideoRenderController, ScalingMode } from '@ohos/webrtc';
@@ -116,6 +117,10 @@ struct Watch {
   private slowTimer: number = -1;
   /** native 协议的首帧探测定时器 */
   private frameProbeTimer: number = -1;
+  /** 看门狗/横竖屏切换后的 surface 尺寸同步、surface 重建启动定时器：
+      必须保存句柄，否则页面销毁后仍会操作已释放的 XComponent 控制器 */
+  private surfaceSyncTimer: number = -1;
+  private surfaceStartTimer: number = -1;
   /** 本次连接是否已经出过画面（决定提示文案：首次缓冲 vs 播放中卡顿） */
   private bufSeenFrame: boolean = false;
   private feedbackTick: number = 0;
@@ -146,6 +151,8 @@ struct Watch {
 
   aboutToAppear(): void {
     this.setupWindow();
+    /* 兜底确保 TLS 信任策略已加载：内置公共根 CA + 用户 CA / pin */
+    TlsSettings.init(this.getUIContext().getHostContext() as common.Context).catch(() => {});
     const params = this.getUIContext().getRouter().getParams() as Record<string, Object>;
     if (params !== undefined && params !== null) {
       this.base = String(params['base'] ?? '');
@@ -178,9 +185,15 @@ struct Watch {
     window.getLastWindow(this.getUIContext().getHostContext() as common.UIAbilityContext).then((w: window.Window) => {
       w.setWindowKeepScreenOn(true).catch(() => {});
     }).catch(() => {});
-    /* 流被中断时提示一次，已录制的部分仍然可以保存 */
+    /* 流中断 / 达到单段上限时自动保存已录部分，不再要求用户手动点停止 */
     this.recorder.onAbort = (reason: string) => {
-      this.getUIContext().getPromptAction().showToast({ message: '录像中断：' + reason + '（点停止可保存已录部分）' });
+      this.recording = false;
+      this.getUIContext().getPromptAction().showToast({ message: '录像中断：' + reason + '，正在保存已录部分' });
+      this.recorder.stop().then((r: SaveResult) => {
+        this.getUIContext().getPromptAction().showToast({
+          message: r.ok ? '已录部分保存到相册' : ('录像未保存：' + r.reason)
+        });
+      }).catch(() => {});
     };
     this.armBarTimer();
   }
@@ -202,12 +215,21 @@ struct Watch {
         if (this.lastLandscape) { this.autoFullscreenSuppressed = true; }
         this.applyFullscreen(win, false);
         this.setOrientation(win, window.Orientation.AUTO_ROTATION_RESTRICTED);
-        setTimeout(() => { this.syncSurfaceSize(); }, 320);
+        this.armSurfaceSync(320);
         this.getUIContext().getPromptAction().showToast({ message: '已退出全屏 · 再按一次返回' });
       }).catch(() => {});
       return true;
     }
     return false;
+  }
+
+  /** 延后同步 surface 尺寸；重复触发时只保留最后一次，且句柄可清理 */
+  private armSurfaceSync(delay: number): void {
+    if (this.surfaceSyncTimer >= 0) { clearTimeout(this.surfaceSyncTimer); }
+    this.surfaceSyncTimer = setTimeout(() => {
+      this.surfaceSyncTimer = -1;
+      this.syncSurfaceSize();
+    }, delay);
   }
 
   aboutToDisappear(): void {
@@ -229,6 +251,8 @@ struct Watch {
     if (this.tapTimer >= 0) { clearTimeout(this.tapTimer); }
     if (this.reconnectTimer >= 0) { clearTimeout(this.reconnectTimer); }
     if (this.slowTimer >= 0) { clearTimeout(this.slowTimer); }
+    if (this.surfaceSyncTimer >= 0) { clearTimeout(this.surfaceSyncTimer); this.surfaceSyncTimer = -1; }
+    if (this.surfaceStartTimer >= 0) { clearTimeout(this.surfaceStartTimer); this.surfaceStartTimer = -1; }
     this.stopFirstFrameProbe();
     /* 正在录像时不能直接 destroy（缓存文件会被删掉，用户白录）。
        这里先正常收尾存相册，再拆播放器。 */
@@ -652,7 +676,9 @@ struct Watch {
 
   /** 重建 surface 后再启动（下一帧 onLoad 或延迟触发） */
   private startPlaybackAfterSurface(): void {
-    setTimeout(() => {
+    if (this.surfaceStartTimer >= 0) { clearTimeout(this.surfaceStartTimer); }
+    this.surfaceStartTimer = setTimeout(() => {
+      this.surfaceStartTimer = -1;
       this.surfaceReady = true;
       this.startPlayback();
     }, 100);
@@ -849,7 +875,7 @@ struct Watch {
         this.applyFullscreen(win, false);
         this.setOrientation(win, window.Orientation.AUTO_ROTATION_RESTRICTED);
       }
-      setTimeout(() => { this.syncSurfaceSize(); }, 320);
+      this.armSurfaceSync(320);
     }).catch(() => {});
     this.getUIContext().getPromptAction().showToast({ message: next ? '全屏 · 点画面唤出菜单' : '已退出全屏' });
   }
@@ -946,7 +972,7 @@ struct Watch {
           message: r.ok ? '录像已保存到相册' : ('录像未保存：' + r.reason)
         });
       }).catch(() => {});
-    } else {
+    } else if (!this.recorder.isSaving()) {
       this.recorder.destroy();
     }
     this.getUIContext().getRouter().back();
